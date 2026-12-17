@@ -79,7 +79,7 @@ jobs:
       - name: Install ProVerif and TLA+ tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ocaml-nox ocaml-findlib
+          sudo apt-get install -y --no-install-recommends ocaml ocamlbuild ocaml-findlib
           mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
           curl -fsSL -o proverif.tar.gz "$PROVERIF_URL"
           echo "$PROVERIF_SHA256  proverif.tar.gz" | sha256sum -c
