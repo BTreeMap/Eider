@@ -549,3 +549,27 @@ async fn relay_rejects_bad_envelopes() {
         .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn unhashed_assets_revalidate() {
+    let h = Harness::new().await;
+    let get = |etag: Option<&str>| {
+        let mut req = Request::builder().uri("/favicon.svg");
+        if let Some(e) = etag {
+            req = req.header(header::IF_NONE_MATCH, e);
+        }
+        h.router.clone().oneshot(req.body(Body::empty()).unwrap())
+    };
+    let res = get(None).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::CACHE_CONTROL], "no-cache");
+    let etag = res.headers()[header::ETAG].to_str().unwrap().to_owned();
+    assert_eq!(
+        get(Some(&etag)).await.unwrap().status(),
+        StatusCode::NOT_MODIFIED
+    );
+    assert_eq!(
+        get(Some("\"stale\"")).await.unwrap().status(),
+        StatusCode::OK
+    );
+}
