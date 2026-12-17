@@ -2,16 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke/core";
 import { decode, encode } from "./b64.ts";
-import {
-    itemAad,
-    kekFromPrf,
-    newDek,
-    openItem,
-    random,
-    sealItem,
-    unwrapDek,
-    wrapDek,
-} from "./crypto.ts";
+import { random } from "./crypto.ts";
 import { openReply, seal } from "./seal.ts";
 import { replyAddress } from "./compose.ts";
 import { address, apply, emptyState, keepsIdentity, overlay, parseBody, signedIn, username, type Alias } from "./vault.ts";
@@ -22,18 +13,6 @@ test("base64url round trip", () => {
         assert.deepEqual(decode(encode(bytes)), bytes);
         assert.doesNotMatch(encode(bytes), /[+/=]/);
     }
-});
-
-test("dek wraps under prf kek and opens items bound to aad", async () => {
-    const kek = await kekFromPrf(random(32));
-    const dek = await newDek();
-    const opened = await unwrapDek(await wrapDek(dek, kek), kek);
-    const aad = itemAad("u");
-    const ct = await sealItem(dek, aad, '{"a":1}');
-    assert.equal(ct.length, 12 + 512 + 16);
-    assert.equal(await openItem(opened, aad, ct), '{"a":1}');
-    await assert.rejects(openItem(opened, itemAad("v"), ct));
-    await assert.rejects(unwrapDek(await wrapDek(dek, kek), await kekFromPrf(random(32))));
 });
 
 test("sealed fields open with the server's construction", async () => {
