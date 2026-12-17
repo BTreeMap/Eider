@@ -2,26 +2,25 @@ import { api, ApiError } from "./api.ts";
 import { decode } from "./lib/b64.ts";
 import { openReply, seal, type SealKey, type Sealed } from "./lib/seal.ts";
 
+// Cached for the page's life; refetched once if the server's secret, and so its kid, changed.
 let key: Promise<SealKey> | null = null;
 
-function sealKey(reload: boolean): Promise<SealKey> {
-    if (!key || reload) {
-        key = fetch("/api/v1/seal-key", { cache: reload ? "reload" : "default" })
-            .then((r) => r.json())
-            .then((k: { kid: string; public_key: string }) => ({ kid: k.kid, publicKey: decode(k.public_key) }));
+function sealKey(refetch: boolean): Promise<SealKey> {
+    if (!key || refetch) {
+        key = api<{ kid: string; public_key: string }>("GET", "/seal-key").then((k) => ({ kid: k.kid, publicKey: decode(k.public_key) }));
     }
     return key;
 }
 
 async function call<T>(op: string, secret: object, plain: object = {}): Promise<{ body: T; sealed: Sealed }> {
     const path = `/api/v1/ddg/${op}`;
-    for (const reload of [false, true]) {
-        const sealed = await seal(await sealKey(reload), path, secret);
+    for (const refetch of [false, true]) {
+        const sealed = await seal(await sealKey(refetch), path, secret);
         try {
             const body = await api<T>("POST", `/ddg/${op}`, { ...plain, sealed: sealed.envelope });
             return { body, sealed };
         } catch (e) {
-            if (!(e instanceof ApiError && e.code === "unknown_kid") || reload) throw e;
+            if (!(e instanceof ApiError && e.code === "unknown_kid") || refetch) throw e;
         }
     }
     throw new Error("unreachable");

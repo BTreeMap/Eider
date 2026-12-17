@@ -27,7 +27,6 @@ pub struct PageQuery {
 pub struct PageBody {
     items: Vec<Item>,
     cursor: String,
-    has_more: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     total: Option<i64>,
 }
@@ -52,7 +51,6 @@ pub async fn page(
     Ok(Json(PageBody {
         cursor: app.keys.cursor.sign(&Cursor { seq }),
         items: page.items,
-        has_more: page.has_more,
         total: page.total,
     }))
 }

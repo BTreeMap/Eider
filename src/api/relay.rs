@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::header::CACHE_CONTROL;
 use axum::response::IntoResponse;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -23,13 +22,10 @@ pub async fn seal_key(State(app): State<Arc<App>>) -> impl IntoResponse {
         public_key: String,
     }
     let key = &app.keys.seal;
-    (
-        [(CACHE_CONTROL, "public, max-age=31536000, immutable")],
-        Json(Key {
-            kid: key.kid.clone(),
-            public_key: URL_SAFE_NO_PAD.encode(&key.public),
-        }),
-    )
+    Json(Key {
+        kid: key.kid.clone(),
+        public_key: URL_SAFE_NO_PAD.encode(&key.public),
+    })
 }
 
 #[derive(Deserialize)]

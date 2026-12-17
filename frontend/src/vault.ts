@@ -28,8 +28,7 @@ interface Pending {
 interface Page {
     items: Row[];
     cursor: string;
-    has_more: boolean;
-    total?: number;
+    total?: number; // present only on the last page
 }
 
 export class Vault {
@@ -79,7 +78,7 @@ export class Vault {
                 await this.absorb(page.items);
                 cursor = page.cursor;
                 await idb.put(this.db, "meta", cursor, "cursor");
-                if (page.has_more) continue;
+                if (page.total === undefined) continue;
                 if (page.total === (await idb.count(this.db, "rows"))) {
                     this.error = null;
                     return this.emit();

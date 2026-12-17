@@ -67,13 +67,6 @@ pub async fn active_passkeys(pool: &PgPool, user_id: Uuid) -> Result<Vec<Passkey
     Ok(rows.into_iter().map(|Json(p)| p).collect())
 }
 
-pub async fn active_ids(pool: &PgPool, user_id: Uuid) -> Result<Vec<Vec<u8>>, sqlx::Error> {
-    sqlx::query_scalar("SELECT id FROM credentials WHERE user_id = $1 AND revoked_at IS NULL")
-        .bind(user_id)
-        .fetch_all(pool)
-        .await
-}
-
 pub async fn list(pool: &PgPool, user_id: Uuid) -> Result<Vec<Listed>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, label,

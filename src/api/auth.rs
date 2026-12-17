@@ -84,7 +84,11 @@ async fn registration(app: &App, user: Uuid, fresh: bool) -> Result<RegisterOpti
     let exclude: Vec<CredentialID> = if fresh {
         Vec::new()
     } else {
-        credentials::active_ids(&app.db, user).await?
+        credentials::active_passkeys(&app.db, user)
+            .await?
+            .iter()
+            .map(|p| p.cred_id().clone())
+            .collect()
     };
     let name = format!("eider-{}", &user.simple().to_string()[..8]);
     let (mut options, state) = app
@@ -273,10 +277,6 @@ pub async fn logout(State(app): State<Arc<App>>) -> impl IntoResponse {
         AppendHeaders([(SET_COOKIE, session_cookie(None, app.secure_cookie))]),
         StatusCode::NO_CONTENT,
     )
-}
-
-pub async fn me(Session(user): Session) -> Json<Me> {
-    Json(Me { user_id: user })
 }
 
 pub async fn credentials(

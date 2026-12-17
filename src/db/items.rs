@@ -11,9 +11,9 @@ pub struct Item {
     pub ciphertext: Vec<u8>,
 }
 
+// total is None while more pages remain.
 pub struct Page {
     pub items: Vec<Item>,
-    pub has_more: bool,
     pub total: Option<i64>,
 }
 
@@ -82,9 +82,5 @@ pub async fn page(
         })
         .collect();
     items.sort_unstable_by_key(|i| i.seq);
-    Ok(Page {
-        items,
-        has_more: total.is_none(),
-        total,
-    })
+    Ok(Page { items, total })
 }
