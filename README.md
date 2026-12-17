@@ -21,7 +21,7 @@ Your browser holds the only copy of the vault key. The server stores ciphertext 
 
 DuckDuckGo's API does not allow browsers to call it directly, so the server relays those calls. Access tokens and passphrases travel sealed with HPKE to a key only the server process holds, so logs and proxies in front of it see ciphertext. The relay keeps nothing after a request.
 
-If you lose every passkey, the recovery code shown at sign-up lets you enroll a new one.
+Only your passkeys can open the vault, and there is no recovery code. Keep at least two, ideally with different providers (for example iCloud Keychain and Google Password Manager): if you lose every passkey, the aliases stored in Eider are gone. The aliases keep forwarding mail at DuckDuckGo either way.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ docker compose up -d
 docker compose run --rm eider invite
 ```
 
-Open the site, choose **Use an invite**, paste the invite, and save the recovery code it shows. Then add a Duck account under **Accounts**.
+Open the site, choose **Use an invite** and paste the invite. Add a second passkey under **Settings**, then add a Duck account under **Accounts**.
 
 Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out and makes clients fetch a new relay key; the vault itself is unaffected.
 

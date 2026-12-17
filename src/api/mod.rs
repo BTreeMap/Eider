@@ -23,7 +23,6 @@ pub fn router(app: Arc<App>) -> Router {
     let api = Router::new()
         .route("/register/start", post(auth::register_start))
         .route("/register/finish", post(auth::register_finish))
-        .route("/recover/start", post(auth::recover_start))
         .route("/login/start", post(auth::login_start))
         .route("/login/finish", post(auth::login_finish))
         .route("/confirm/start", post(auth::confirm_start))

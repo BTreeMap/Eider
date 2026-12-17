@@ -68,7 +68,11 @@ export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: (
                 })}>
                     Add a passkey
                 </Button>
-                {active === 1 && <Notice tone="info">Add a second passkey so losing one device does not lock you out.</Notice>}
+                {active === 1 && (
+                    <Notice tone="pending">
+                        This is your only passkey. If you lose it, nobody can open this vault. Add one from a second provider.
+                    </Notice>
+                )}
             </Card>
             <Card className="flex flex-wrap gap-2">
                 <Button tone="quiet" onClick={onLock}>Lock</Button>

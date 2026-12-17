@@ -32,11 +32,8 @@ await page.goto(BASE);
 await page.getByRole("button", { name: "Use an invite" }).click();
 await page.getByLabel("Invite").fill(invite);
 await page.getByRole("button", { name: "Continue with passkey" }).click();
-const code = (await page.locator("code").textContent({ timeout: 15000 })).trim();
-step(`registered, recovery code ${code.slice(0, 9)}…`);
-await page.getByRole("button", { name: "I saved it" }).click();
-await page.getByText("Add a Duck account first").waitFor();
-step("unlocked with empty vault");
+await page.getByText("Add a Duck account first").waitFor({ timeout: 15000 });
+step("registered and unlocked with empty vault");
 
 await page.getByRole("button", { name: "Add account" }).click();
 await page.getByLabel("Duck address").fill("alice@duck.com");
@@ -86,18 +83,8 @@ await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Revoke" }).first().click();
 await page.getByText("revoked").waitFor({ timeout: 15000 });
 if (await page.getByRole("button", { name: "Revoke" }).count()) throw new Error("last passkey still revocable");
+await page.getByText("This is your only passkey").waitFor();
 step("first passkey revoked after confirming with the second");
-
-await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: second.authenticatorId });
-await authenticator();
-await page.getByRole("button", { name: "Settings" }).click();
-await page.getByRole("button", { name: "Lock" }).click();
-await page.getByRole("button", { name: "Lost your passkeys?" }).click();
-await page.getByLabel("Recovery code").fill(code);
-await page.getByRole("button", { name: "Continue with passkey" }).click();
-await page.getByRole("button", { name: "Accounts" }).click();
-await page.getByText("alice@duck.com").waitFor({ timeout: 15000 });
-step("recovery code enrolled a new passkey and opened the vault");
 
 await browser.close();
 console.log("E2E OK");

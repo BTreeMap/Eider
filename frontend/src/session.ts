@@ -1,15 +1,6 @@
 import { api } from "./api.ts";
 import { decode, encode } from "./lib/b64.ts";
-import {
-    kekFromPrf,
-    newDek,
-    parseRecoveryCode,
-    random,
-    recoveryCode,
-    recoveryKeys,
-    unwrapDek,
-    wrapDek,
-} from "./lib/crypto.ts";
+import { kekFromPrf, newDek, unwrapDek, wrapDek } from "./lib/crypto.ts";
 import * as passkey from "./passkey.ts";
 import type { Keys } from "./vault.ts";
 
@@ -17,7 +8,6 @@ import type { Keys } from "./vault.ts";
 interface Options {
     options: any;
     ceremony: string;
-    recovery_wrapped_dek?: string;
 }
 
 function deviceLabel(): string {
@@ -38,7 +28,7 @@ export async function signIn(): Promise<Keys> {
     return { userId: done.user_id, kek, wrappedDek, dek: await unwrapDek(wrappedDek, kek) };
 }
 
-async function enroll(start: Options, dek: CryptoKey, recovery?: object): Promise<{ userId: string; keys: Omit<Keys, "userId"> }> {
+async function enroll(start: Options, dek: CryptoKey): Promise<Keys> {
     const { credential, prf } = await passkey.create(start.options);
     const kek = await kekFromPrf(prf);
     const wrappedDek = await wrapDek(dek, kek);
@@ -47,30 +37,13 @@ async function enroll(start: Options, dek: CryptoKey, recovery?: object): Promis
         credential,
         label: deviceLabel(),
         wrapped_dek: encode(wrappedDek),
-        recovery,
     });
-    const usable = await unwrapDek(wrappedDek, kek);
-    return { userId: done.user_id, keys: { kek, wrappedDek, dek: usable } };
+    return { userId: done.user_id, kek, wrappedDek, dek: await unwrapDek(wrappedDek, kek) };
 }
 
-export async function register(invite: string): Promise<{ keys: Keys; code: string }> {
+export async function register(invite: string): Promise<Keys> {
     const start = await api<Options>("POST", "/register/start", { invite: invite.trim() });
-    const dek = await newDek();
-    const secret = random(16);
-    const r = await recoveryKeys(secret);
-    const recovery = { auth_key: encode(r.auth), wrapped_dek: encode(await wrapDek(dek, r.wrap)) };
-    const { userId, keys } = await enroll(start, dek, recovery);
-    return { keys: { userId, ...keys }, code: recoveryCode(userId, secret) };
-}
-
-export async function recover(code: string): Promise<Keys> {
-    const parsed = parseRecoveryCode(code);
-    if (!parsed) throw new Error("That recovery code is not valid.");
-    const r = await recoveryKeys(parsed.secret);
-    const start = await api<Options>("POST", "/recover/start", { user_id: parsed.userId, auth_key: encode(r.auth) });
-    const dek = await unwrapDek(decode(start.recovery_wrapped_dek!), r.wrap, true);
-    const { userId, keys } = await enroll(start, dek);
-    return { userId, ...keys };
+    return enroll(start, await newDek());
 }
 
 // A fresh assertion from one of this vault's passkeys; the session cookie alone cannot change passkeys.

@@ -22,7 +22,6 @@ use uuid::Uuid;
 
 use eider::app::{App, relay_limiter};
 use eider::auth::{Invite, SESSION_TTL, STEP_UP_TTL, StepUp, webauthn};
-use eider::db::users;
 use eider::ddg::Ddg;
 use eider::keys::Keys;
 use eider::token::now_ms;
@@ -76,14 +75,8 @@ impl Harness {
         Self { app, router }
     }
 
-    async fn user(&self) -> (Uuid, String) {
+    fn user(&self) -> (Uuid, String) {
         let id = Uuid::new_v4();
-        let mut conn = self.app.db.acquire().await.unwrap();
-        let recovery = users::Recovery {
-            verifier: blake3::hash(b"recovery-auth-key").as_bytes().to_vec(),
-            wrapped_dek: vec![9; 40],
-        };
-        users::create(&mut conn, id, &recovery).await.unwrap();
         let cookie = format!(
             "eider_session={}",
             self.app.keys.session.issue(&id, SESSION_TTL)
@@ -148,7 +141,8 @@ impl Harness {
 #[tokio::test]
 async fn schema_is_append_only() {
     let h = Harness::new().await;
-    let (user, cookie) = h.user().await;
+    let (user, cookie) = h.user();
+    add_credential(&h, user, Uuid::new_v4().as_bytes()).await;
     let item = Uuid::new_v4();
     let (s, _) = h
         .call(
@@ -162,23 +156,21 @@ async fn schema_is_append_only() {
     for sql in [
         "UPDATE items SET version = 2 WHERE user_id = $1",
         "DELETE FROM items WHERE user_id = $1",
-        "DELETE FROM users WHERE id = $1",
+        "DELETE FROM credentials WHERE user_id = $1",
     ] {
         let err = sqlx::query(sql).bind(user).execute(&h.app.db).await;
         assert!(err.is_err(), "{sql} must fail");
     }
-    assert!(
-        sqlx::query("TRUNCATE items")
-            .execute(&h.app.db)
-            .await
-            .is_err()
-    );
+    for sql in ["TRUNCATE items", "TRUNCATE credentials"] {
+        let err = sqlx::query(sql).execute(&h.app.db).await;
+        assert!(err.is_err(), "{sql} must fail");
+    }
 }
 
 #[tokio::test]
 async fn items_version_chain() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user().await;
+    let (_, cookie) = h.user();
     let item = Uuid::new_v4();
     let put = |v: i32| json!({"item_id": item, "version": v, "ciphertext": "AQID"});
     assert_eq!(
@@ -222,8 +214,8 @@ async fn items_version_chain() {
 #[tokio::test]
 async fn items_sync_pages_and_total() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user().await;
-    let (_, other) = h.user().await;
+    let (_, cookie) = h.user();
+    let (_, other) = h.user();
     for _ in 0..450 {
         let body = json!({"item_id": Uuid::new_v4(), "version": 1, "ciphertext": "AQID"});
         assert_eq!(
@@ -326,28 +318,6 @@ async fn auth_boundaries() {
     );
 }
 
-#[tokio::test]
-async fn recovery_requires_key() {
-    let h = Harness::new().await;
-    let (user, _) = h.user().await;
-    let wrong = json!({"user_id": user, "auth_key": URL_SAFE_NO_PAD.encode(b"wrong")});
-    assert_eq!(
-        h.call("POST", "/api/v1/recover/start", None, Some(wrong))
-            .await
-            .0,
-        StatusCode::UNAUTHORIZED
-    );
-    let right = json!({"user_id": user, "auth_key": URL_SAFE_NO_PAD.encode(b"recovery-auth-key")});
-    let (s, body) = h
-        .call("POST", "/api/v1/recover/start", None, Some(right))
-        .await;
-    assert_eq!(s, StatusCode::OK);
-    assert_eq!(
-        body["recovery_wrapped_dek"],
-        json!(URL_SAFE_NO_PAD.encode([9u8; 40]))
-    );
-}
-
 async fn mock_ddg() -> String {
     async fn login(Query(q): Query<Value>) -> Result<Json<Value>, StatusCode> {
         (q["otp"] == "one two three" && q["user"] == "alice")
@@ -395,7 +365,7 @@ fn open_reply(reply: &[u8; 32], sealed: &str) -> Value {
 #[tokio::test]
 async fn relay_round_trip() {
     let h = Harness::with_ddg(&mock_ddg().await).await;
-    let (_, cookie) = h.user().await;
+    let (_, cookie) = h.user();
     let c = Some(cookie.as_str());
 
     let (s, body) = h.call("GET", "/api/v1/seal-key", None, None).await;
@@ -491,7 +461,7 @@ async fn relay_round_trip() {
 #[tokio::test]
 async fn relay_rejects_bad_envelopes() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user().await;
+    let (_, cookie) = h.user();
     let c = Some(cookie.as_str());
 
     let (sealed, _) = h.seal(
@@ -588,8 +558,8 @@ async fn add_credential(h: &Harness, user: Uuid, id: &[u8]) {
 async fn last_passkey_cannot_be_revoked() {
     use eider::db::credentials::{Revoked, revoke};
     let h = Harness::new().await;
-    let (user, _) = h.user().await;
-    let (other, _) = h.user().await;
+    let (user, _) = h.user();
+    let (other, _) = h.user();
     let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
     add_credential(&h, user, &a).await;
     add_credential(&h, user, &b).await;
@@ -617,7 +587,7 @@ async fn concurrent_revokes_keep_one_passkey() {
     use eider::db::credentials::{Revoked, revoke};
     let h = Harness::new().await;
     for _ in 0..50 {
-        let (user, _) = h.user().await;
+        let (user, _) = h.user();
         let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
         add_credential(&h, user, &a).await;
         add_credential(&h, user, &b).await;
@@ -633,7 +603,7 @@ async fn concurrent_revokes_keep_one_passkey() {
 #[tokio::test]
 async fn items_full_page_is_last() {
     let h = Harness::new().await;
-    let (user, cookie) = h.user().await;
+    let (user, cookie) = h.user();
     sqlx::query(
         "INSERT INTO items (user_id, item_id, version, ciphertext)
          SELECT $1, gen_random_uuid(), 1, '\\x01' FROM generate_series(1, 200)",
@@ -650,8 +620,8 @@ async fn items_full_page_is_last() {
 #[tokio::test]
 async fn passkey_changes_need_step_up() {
     let h = Harness::new().await;
-    let (user, cookie) = h.user().await;
-    let (other, _) = h.user().await;
+    let (user, cookie) = h.user();
+    let (other, _) = h.user();
     let step_up = |u: Uuid| h.app.keys.step_up.issue(&StepUp(u), STEP_UP_TTL);
     let session_token = cookie.strip_prefix("eider_session=").unwrap().to_owned();
     let register =
@@ -718,7 +688,7 @@ async fn passkey_changes_need_step_up() {
 #[tokio::test]
 async fn confirm_requires_session_and_passkey() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user().await;
+    let (_, cookie) = h.user();
     assert_eq!(
         h.call("POST", "/api/v1/confirm/start", None, Some(json!({})))
             .await

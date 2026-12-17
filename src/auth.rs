@@ -26,7 +26,6 @@ pub enum Ceremony {
     },
     Register {
         user: Uuid,
-        fresh: bool,
         state: PasskeyRegistration,
     },
     Confirm {

@@ -8,7 +8,6 @@ use axum::response::{AppendHeaders, IntoResponse};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
-use subtle::ConstantTimeEq;
 use uuid::Uuid;
 use webauthn_rs::prelude::{
     CreationChallengeResponse, CredentialID, PublicKeyCredential, RegisterPublicKeyCredential,
@@ -20,7 +19,7 @@ use crate::app::App;
 use crate::auth::{
     Ceremony, Invite, LOGIN_TTL, REGISTER_TTL, SESSION_TTL, STEP_UP_TTL, StepUp, session_cookie,
 };
-use crate::db::{credentials, users};
+use crate::db::credentials;
 
 const MAX_WRAPPED_LEN: usize = 512;
 const MAX_LABEL_LEN: usize = 64;
@@ -35,61 +34,28 @@ pub struct RegisterStart {
 pub struct RegisterOptions {
     options: CreationChallengeResponse,
     ceremony: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    recovery_wrapped_dek: Option<String>,
 }
 
 pub async fn register_start(
     State(app): State<Arc<App>>,
     Json(req): Json<RegisterStart>,
 ) -> Result<Json<RegisterOptions>, ApiError> {
-    let opts = match (req.step_up, req.invite) {
-        (Some(token), None) => registration(&app, step_up(&app, &token)?, false).await?,
+    let user = match (req.step_up, req.invite) {
+        (Some(token), None) => step_up(&app, &token)?,
         (None, Some(invite)) => {
             app.keys
                 .invite
                 .accept::<Invite>(&invite)
                 .ok_or(ApiError::Unauthorized)?;
-            registration(&app, Uuid::new_v4(), true).await?
+            Uuid::new_v4()
         }
         _ => return Err(ApiError::Unauthorized),
     };
-    Ok(Json(opts))
-}
-
-#[derive(Deserialize)]
-pub struct RecoverStart {
-    user_id: Uuid,
-    #[serde(with = "crate::b64")]
-    auth_key: Vec<u8>,
-}
-
-pub async fn recover_start(
-    State(app): State<Arc<App>>,
-    Json(req): Json<RecoverStart>,
-) -> Result<Json<RegisterOptions>, ApiError> {
-    let recovery = users::recovery(&app.db, req.user_id)
+    let exclude: Vec<CredentialID> = credentials::active_passkeys(&app.db, user)
         .await?
-        .ok_or(ApiError::Unauthorized)?;
-    let presented = blake3::hash(&req.auth_key);
-    if !bool::from(presented.as_bytes().ct_eq(&recovery.verifier)) {
-        return Err(ApiError::Unauthorized);
-    }
-    let mut opts = registration(&app, req.user_id, false).await?;
-    opts.recovery_wrapped_dek = Some(URL_SAFE_NO_PAD.encode(recovery.wrapped_dek));
-    Ok(Json(opts))
-}
-
-async fn registration(app: &App, user: Uuid, fresh: bool) -> Result<RegisterOptions, ApiError> {
-    let exclude: Vec<CredentialID> = if fresh {
-        Vec::new()
-    } else {
-        credentials::active_passkeys(&app.db, user)
-            .await?
-            .iter()
-            .map(|p| p.cred_id().clone())
-            .collect()
-    };
+        .iter()
+        .map(|p| p.cred_id().clone())
+        .collect();
     let name = format!("eider-{}", &user.simple().to_string()[..8]);
     let (mut options, state) = app
         .webauthn
@@ -99,12 +65,8 @@ async fn registration(app: &App, user: Uuid, fresh: bool) -> Result<RegisterOpti
     let ceremony = app
         .keys
         .ceremony
-        .issue(&Ceremony::Register { user, fresh, state }, REGISTER_TTL);
-    Ok(RegisterOptions {
-        options,
-        ceremony,
-        recovery_wrapped_dek: None,
-    })
+        .issue(&Ceremony::Register { user, state }, REGISTER_TTL);
+    Ok(Json(RegisterOptions { options, ceremony }))
 }
 
 #[derive(Deserialize)]
@@ -114,19 +76,10 @@ pub struct RegisterFinish {
     label: String,
     #[serde(with = "crate::b64")]
     wrapped_dek: Vec<u8>,
-    recovery: Option<RecoveryMaterial>,
-}
-
-#[derive(Deserialize)]
-pub struct RecoveryMaterial {
-    #[serde(with = "crate::b64")]
-    auth_key: Vec<u8>,
-    #[serde(with = "crate::b64")]
-    wrapped_dek: Vec<u8>,
 }
 
 #[derive(Serialize)]
-pub struct Me {
+pub struct Registered {
     user_id: Uuid,
 }
 
@@ -134,32 +87,22 @@ pub async fn register_finish(
     State(app): State<Arc<App>>,
     Json(req): Json<RegisterFinish>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let Some(Ceremony::Register { user, fresh, state }) = app.keys.ceremony.accept(&req.ceremony)
-    else {
+    let Some(Ceremony::Register { user, state }) = app.keys.ceremony.accept(&req.ceremony) else {
         return Err(ApiError::BadRequest("ceremony"));
     };
     let label = req.label.trim();
     if label.is_empty() || label.chars().count() > MAX_LABEL_LEN {
         return Err(ApiError::BadRequest("label"));
     }
-    bounded(&req.wrapped_dek)?;
+    if req.wrapped_dek.is_empty() || req.wrapped_dek.len() > MAX_WRAPPED_LEN {
+        return Err(ApiError::BadRequest("wrapped_dek"));
+    }
     let passkey = app
         .webauthn
         .finish_passkey_registration(&req.credential, &state)
         .map_err(|_| ApiError::BadRequest("passkey"))?;
-
-    let mut tx = app.db.begin().await?;
-    if fresh {
-        let r = req.recovery.ok_or(ApiError::BadRequest("recovery"))?;
-        bounded(&r.wrapped_dek)?;
-        let recovery = users::Recovery {
-            verifier: blake3::hash(&r.auth_key).as_bytes().to_vec(),
-            wrapped_dek: r.wrapped_dek,
-        };
-        users::create(&mut tx, user, &recovery).await?;
-    }
     credentials::insert(
-        &mut tx,
+        &app.db,
         credentials::NewCredential {
             user_id: user,
             passkey: &passkey,
@@ -168,8 +111,7 @@ pub async fn register_finish(
         },
     )
     .await?;
-    tx.commit().await?;
-    Ok((signed_in(&app, user), Json(Me { user_id: user })))
+    Ok((signed_in(&app, user), Json(Registered { user_id: user })))
 }
 
 #[derive(Serialize)]
@@ -319,11 +261,4 @@ fn step_up(app: &App, token: &str) -> Result<Uuid, ApiError> {
         .accept(token)
         .ok_or(ApiError::Unauthorized)?;
     Ok(user)
-}
-
-fn bounded(wrapped: &[u8]) -> Result<(), ApiError> {
-    if wrapped.is_empty() || wrapped.len() > MAX_WRAPPED_LEN {
-        return Err(ApiError::BadRequest("wrapped_dek"));
-    }
-    Ok(())
 }

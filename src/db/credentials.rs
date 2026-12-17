@@ -1,6 +1,6 @@
 use serde::Serialize;
 use sqlx::types::Json;
-use sqlx::{FromRow, PgConnection, PgPool};
+use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 use webauthn_rs::prelude::Passkey;
 
@@ -25,7 +25,7 @@ pub struct Listed {
     pub revoked_ms: Option<i64>,
 }
 
-pub async fn insert(conn: &mut PgConnection, c: NewCredential<'_>) -> Result<(), sqlx::Error> {
+pub async fn insert(pool: &PgPool, c: NewCredential<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO credentials (id, user_id, passkey, wrapped_dek, label) VALUES ($1, $2, $3, $4, $5)",
     )
@@ -34,7 +34,7 @@ pub async fn insert(conn: &mut PgConnection, c: NewCredential<'_>) -> Result<(),
     .bind(Json(c.passkey))
     .bind(c.wrapped_dek)
     .bind(c.label)
-    .execute(conn)
+    .execute(pool)
     .await?;
     Ok(())
 }

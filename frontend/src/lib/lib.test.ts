@@ -1,16 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke/core";
-import { base32, decode, encode, unbase32 } from "./b64.ts";
+import { decode, encode } from "./b64.ts";
 import {
     itemAad,
     kekFromPrf,
     newDek,
     openItem,
-    parseRecoveryCode,
     random,
-    recoveryCode,
-    recoveryKeys,
     sealItem,
     unwrapDek,
     wrapDek,
@@ -27,12 +24,6 @@ test("base64url round trip", () => {
     }
 });
 
-test("base32 round trip", () => {
-    const bytes = random(32);
-    assert.deepEqual(unbase32(base32(bytes)), bytes);
-    assert.equal(unbase32("not*base32"), null);
-});
-
 test("dek wraps under prf kek and opens items bound to aad", async () => {
     const kek = await kekFromPrf(random(32));
     const dek = await newDek();
@@ -43,20 +34,6 @@ test("dek wraps under prf kek and opens items bound to aad", async () => {
     assert.equal(await openItem(opened, aad, ct), '{"a":1}');
     await assert.rejects(openItem(opened, itemAad("u", "i", 2), ct));
     await assert.rejects(unwrapDek(await wrapDek(dek, kek), await kekFromPrf(random(32))));
-});
-
-test("recovery code carries user id and secret", async () => {
-    const user = "0f8fad5b-d9cb-469f-a165-70867728950e";
-    const secret = random(16);
-    const code = recoveryCode(user, secret);
-    assert.match(code, /^([A-Z2-7]{4}-)+[A-Z2-7]{1,4}$/);
-    const parsed = parseRecoveryCode(code.toLowerCase());
-    assert.equal(parsed?.userId, user);
-    assert.deepEqual(parsed?.secret, secret);
-    assert.equal(parseRecoveryCode("AAAA"), null);
-    const a = await recoveryKeys(secret);
-    const b = await recoveryKeys(secret);
-    assert.deepEqual(a.auth, b.auth);
 });
 
 test("sealed fields open with the server's construction", async () => {

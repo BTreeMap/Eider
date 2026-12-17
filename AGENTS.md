@@ -31,7 +31,8 @@ Cargo embeds `frontend/dist` as built; run `npm run build` first, or the server 
 ## Invariants
 
 - The server never sees plaintext vault data, PRF output, KEKs or DEKs. Passkey JSON sent to the server is built field by field.
-- Items are append-only. No UPDATE, DELETE or TRUNCATE on `items`; no DELETE or TRUNCATE on `users` or `credentials`. Triggers enforce it.
+- Items are append-only. No UPDATE, DELETE or TRUNCATE on `items`; no DELETE or TRUNCATE on `credentials`. Triggers enforce it.
+- Passkeys (via PRF) are the only way to open a vault. There is no recovery code or other bypass; a user exists while they have a credential row.
 - No deployment exists yet. Change the schema and API to what is right, with no migrations or backward compatibility, until the owner says a deployment exists.
 - No alias deactivation in the UI. If it is ever added, it is a flag on a permanent record.
 - No per-session or per-request server state. Ceremonies, cursors, sessions, step-up confirmations and invites are signed tokens.
