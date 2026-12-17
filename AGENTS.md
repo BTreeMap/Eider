@@ -9,6 +9,7 @@ cargo fmt --all -- --check
 cargo clippy --all-features --all-targets -- -D warnings
 DATABASE_URL=postgres://eider:eider@localhost:5432/eider cargo test --features integration
 cd frontend && npm ci && npm run verify   # lint, test, build
+PROVERIF=... TLA2TOOLS=... verify/run.sh   # TLC, ProVerif, Kani; see verify/README.md
 ```
 
 Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server serves placeholder page. Integration tests need PostgreSQL 18 (`docker compose up -d postgres` plus published port, or CI service).
@@ -24,8 +25,9 @@ Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server se
 | `src/db/` | Schema (`schema.sql`, applied idempotently on boot), queries |
 | `src/api/` | Routes: auth, vault sync, relay, embedded assets |
 | `src/ddg.rs` | DuckDuckGo API client |
-| `frontend/src/lib/` | Pure core, tested with `node --test`: crypto, sealing, vault model |
+| `frontend/src/lib/` | Pure core, tested with `node --test`: crypto, sealing, vault model, sync |
 | `frontend/src/` | Runtime: API client, passkeys, relay, encrypted sync, screens |
+| `verify/` | Proofs: TLA+ (sync, revoke), ProVerif (vault, auth, relay). `run.sh` runs all plus broken variants |
 | `frontend/icon/mark.svg` | Only icon source. `frontend/scripts/icons.sh` regenerates `public/` icons |
 
 ## Invariants
@@ -38,6 +40,10 @@ Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server se
 - No alias deactivation in UI. If ever added: flag on permanent record.
 - No per-session or per-request server state. Ceremonies, cursors, sessions, invites are signed tokens.
 - Issue sessions only right after passkey assertion; sessions carry `iat`. Adding or revoking passkey requires session younger than `FRESH_TTL` (`FreshSession`). Nothing refreshes session without assertion. Reauth is ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps old session. One active passkey always remains.
+- Types carry auth. `UserId` built only in `auth`; vault queries take `UserId`. `Asserted` built only by `verify_login`/`verify_registration`; cookie only via `issue_session(&Asserted)`. No new constructors outside `auth`; test-only ones behind `integration` feature.
+- Time and input checks are small pure fns with Kani harness (`fresh_at`, `expiry`, `live`, `split_tag`, `within_window`, `duck_local`). New check of that kind: pure fn plus harness plus `kani::cover!`.
+- Sync: page rows and cursor saved in one IndexedDB transaction, only if head tag unchanged (`Replica.append`). Never split. Vault view = fold(server rows, sent, outbox).
+- Models in `verify/` mirror code. Change auth flow, relay sealing, revoke SQL, page query or sync: update model same commit, run `verify/run.sh`. Each model keeps broken variant that must fail. Sync tests in `frontend/src/lib/sync.test.ts` mirror `Sync.tla`.
 - Browser crypto and wire format use standard primitives (WebCrypto, HPKE RFC 9180). Server-internal hashing, MACs, KDFs use BLAKE3.
 - `frontend/src/lib/` imports nothing outside itself, uses `.ts` extensions so tests run unbundled.
 - `seal::tests::opens_browser_envelope` pins sealed envelope format. Format changed on purpose: regenerate from `frontend/src/lib/seal.ts`.

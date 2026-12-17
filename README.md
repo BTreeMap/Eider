@@ -74,6 +74,8 @@ Only your passkeys can open the vault. If you lose all of them, the list stored 
 
 Adding or revoking a passkey requires a session issued in the last two minutes, similar to sudo mode on GitHub. A session is issued only right after a passkey check, so with an older session Eider first asks you to unlock again with one of your passkeys. If you cancel, you keep the session you had. The last active passkey cannot be revoked. Sessions have no server-side record, so ending one before it expires means rotating the secret.
 
+The core of this model is checked by machine. ProVerif proves that the server learns neither the vault key nor any item and cannot slip in items of its own, and that only a signature from one of your passkeys for Eider's own domain yields a session or a new passkey. TLC checks that concurrent revokes always leave a passkey, and that sync across tabs ends with exactly the server's rows. Kani proves the server's time-window and input checks for every input. One gap remains: a malicious server can serve an older version of an item it once stored. [verify/README.md](verify/README.md) lists each property, what it assumes and how to run the checks.
+
 DuckDuckGo's email API is unofficial and may change without notice.
 
 ## Development
