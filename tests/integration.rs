@@ -574,6 +574,63 @@ async fn html_revalidates_by_etag() {
     );
 }
 
+async fn add_credential(h: &Harness, user: Uuid, id: &[u8]) {
+    sqlx::query(
+        "INSERT INTO credentials (id, user_id, passkey, wrapped_dek, label) VALUES ($1, $2, '{}', '\\x00', 'test')",
+    )
+    .bind(id)
+    .bind(user)
+    .execute(&h.app.db)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn last_passkey_cannot_be_revoked() {
+    use eider::db::credentials::{Revoked, revoke};
+    let h = Harness::new().await;
+    let (user, _) = h.user().await;
+    let (other, _) = h.user().await;
+    let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
+    add_credential(&h, user, &a).await;
+    add_credential(&h, user, &b).await;
+
+    assert!(matches!(
+        revoke(&h.app.db, other, &a).await.unwrap(),
+        Revoked::NotFound
+    ));
+    assert!(matches!(
+        revoke(&h.app.db, user, &a).await.unwrap(),
+        Revoked::Done
+    ));
+    assert!(matches!(
+        revoke(&h.app.db, user, &a).await.unwrap(),
+        Revoked::NotFound
+    ));
+    assert!(matches!(
+        revoke(&h.app.db, user, &b).await.unwrap(),
+        Revoked::LastActive
+    ));
+}
+
+#[tokio::test]
+async fn concurrent_revokes_keep_one_passkey() {
+    use eider::db::credentials::{Revoked, revoke};
+    let h = Harness::new().await;
+    for _ in 0..50 {
+        let (user, _) = h.user().await;
+        let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
+        add_credential(&h, user, &a).await;
+        add_credential(&h, user, &b).await;
+        let (ra, rb) = tokio::join!(revoke(&h.app.db, user, &a), revoke(&h.app.db, user, &b));
+        let done = [ra.unwrap(), rb.unwrap()]
+            .iter()
+            .filter(|r| matches!(r, Revoked::Done))
+            .count();
+        assert_eq!(done, 1);
+    }
+}
+
 #[tokio::test]
 async fn items_full_page_is_last() {
     let h = Harness::new().await;

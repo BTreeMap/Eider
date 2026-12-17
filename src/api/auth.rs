@@ -252,10 +252,10 @@ pub async fn revoke(
     let id = URL_SAFE_NO_PAD
         .decode(id)
         .map_err(|_| ApiError::BadRequest("credential"))?;
-    if credentials::revoke(&app.db, user, &id).await? {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::NotFound)
+    match credentials::revoke(&app.db, user, &id).await? {
+        credentials::Revoked::Done => Ok(StatusCode::NO_CONTENT),
+        credentials::Revoked::NotFound => Err(ApiError::NotFound),
+        credentials::Revoked::LastActive => Err(ApiError::BadRequest("last_passkey")),
     }
 }
 
