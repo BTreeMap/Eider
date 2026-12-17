@@ -30,7 +30,6 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       CARGO_TERM_COLOR: always
-      EIDER_SKIP_FRONTEND_BUILD: "1"
       DATABASE_URL: postgres://eider:eider@localhost:5432/eider
     steps:
       - uses: actions/checkout@v7

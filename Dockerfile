@@ -12,7 +12,6 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml build.rs ./
 COPY src ./src
 COPY --from=frontend /app/frontend/dist ./frontend/dist
-ENV EIDER_SKIP_FRONTEND_BUILD=1
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
     cargo build --release --locked && cp target/release/eider /eider

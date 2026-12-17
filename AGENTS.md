@@ -11,7 +11,7 @@ DATABASE_URL=postgres://eider:eider@localhost:5432/eider cargo test --features i
 cd frontend && npm ci && npm run verify   # lint, test, build
 ```
 
-Set `EIDER_SKIP_FRONTEND_BUILD=1` for cargo runs that should not invoke npm. Integration tests need PostgreSQL 18 (`docker compose up -d postgres` plus a published port, or the CI service).
+Cargo embeds `frontend/dist` as built; run `npm run build` first, or the server serves a placeholder page. Integration tests need PostgreSQL 18 (`docker compose up -d postgres` plus a published port, or the CI service).
 
 ## Layout
 
