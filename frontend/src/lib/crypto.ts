@@ -59,6 +59,6 @@ export async function openItem(dek: CryptoKey, aad: string, data: Bytes): Promis
     return td.decode(pt).trimEnd();
 }
 
-export function itemAad(userId: string, itemId: string, version: number): string {
-    return `${userId}:${itemId}:${version}`;
+export function itemAad(userId: string, itemId: string): string {
+    return `${userId}:${itemId}`;
 }

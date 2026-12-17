@@ -2,11 +2,12 @@ use serde::Serialize;
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
+// The newest row of an item is its current value. seq orders rows but stays server-side.
 #[derive(Serialize)]
 pub struct Item {
+    #[serde(skip)]
     pub seq: i64,
     pub item_id: Uuid,
-    pub version: i32,
     #[serde(with = "crate::b64")]
     pub ciphertext: Vec<u8>,
 }
@@ -17,33 +18,25 @@ pub struct Page {
     pub total: Option<i64>,
 }
 
-pub async fn put(
+pub async fn append(
     pool: &PgPool,
     user_id: Uuid,
     item_id: Uuid,
-    version: i32,
     ciphertext: &[u8],
-) -> Result<Option<i64>, sqlx::Error> {
-    sqlx::query_scalar(
-        "INSERT INTO items (user_id, item_id, version, ciphertext)
-         SELECT $1, $2, $3, $4
-         WHERE (SELECT coalesce(max(version), 0) FROM items WHERE user_id = $1 AND item_id = $2) = $3 - 1
-         ON CONFLICT (user_id, item_id, version) DO NOTHING
-         RETURNING seq",
-    )
-    .bind(user_id)
-    .bind(item_id)
-    .bind(version)
-    .bind(ciphertext)
-    .fetch_optional(pool)
-    .await
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO items (user_id, item_id, ciphertext) VALUES ($1, $2, $3)")
+        .bind(user_id)
+        .bind(item_id)
+        .bind(ciphertext)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 #[derive(FromRow)]
 struct PageRow {
     seq: Option<i64>,
     item_id: Option<Uuid>,
-    version: Option<i32>,
     ciphertext: Option<Vec<u8>>,
     total: Option<i64>,
 }
@@ -57,11 +50,11 @@ pub async fn page(
     limit: i64,
 ) -> Result<Page, sqlx::Error> {
     let rows: Vec<PageRow> = sqlx::query_as(
-        "SELECT p.seq, p.item_id, p.version, p.ciphertext, t.total
+        "SELECT p.seq, p.item_id, p.ciphertext, t.total
          FROM (SELECT CASE WHEN EXISTS (SELECT FROM items WHERE user_id = $1 AND seq > $2 OFFSET $3)
                       THEN NULL
                       ELSE (SELECT count(*) FROM items WHERE user_id = $1) END AS total) t
-         LEFT JOIN (SELECT seq, item_id, version, ciphertext FROM items
+         LEFT JOIN (SELECT seq, item_id, ciphertext FROM items
                     WHERE user_id = $1 AND seq > $2 ORDER BY seq LIMIT $3) p ON true",
     )
     .bind(user_id)
@@ -76,7 +69,6 @@ pub async fn page(
             Some(Item {
                 seq: r.seq?,
                 item_id: r.item_id?,
-                version: r.version?,
                 ciphertext: r.ciphertext?,
             })
         })

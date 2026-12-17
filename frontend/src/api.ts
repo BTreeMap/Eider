@@ -34,7 +34,7 @@ export function explain(e: unknown): string {
             rate_limited: "Too many requests to DuckDuckGo. Wait a minute.",
             ceremony: "The passkey prompt took too long. Try again.",
             stale: "Your device clock is off by more than five minutes.",
-            conflict: "Another device changed this at the same time. Try again.",
+            conflict: "This passkey is already registered.",
             wrong_account: "That passkey belongs to a different Eider account.",
             last_passkey: "Keep at least one passkey. Add another before revoking this one.",
         };

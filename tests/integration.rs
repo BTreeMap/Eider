@@ -161,12 +161,12 @@ async fn schema_is_append_only() {
             "POST",
             "/api/v1/items",
             Some(&cookie),
-            Some(json!({"item_id": item, "version": 1, "ciphertext": "AAAA"})),
+            Some(json!({"item_id": item, "ciphertext": "AAAA"})),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(s, StatusCode::NO_CONTENT);
     for sql in [
-        "UPDATE items SET version = 2 WHERE user_id = $1",
+        "UPDATE items SET ciphertext = '\\x00' WHERE user_id = $1",
         "DELETE FROM items WHERE user_id = $1",
         "DELETE FROM credentials WHERE user_id = $1",
     ] {
@@ -180,47 +180,32 @@ async fn schema_is_append_only() {
 }
 
 #[tokio::test]
-async fn items_version_chain() {
+async fn items_append_in_order() {
     let h = Harness::new().await;
     let (_, cookie) = h.user();
     let item = Uuid::new_v4();
-    let put = |v: i32| json!({"item_id": item, "version": v, "ciphertext": "AQID"});
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(2)))
-            .await
-            .0,
-        StatusCode::CONFLICT
+    for ciphertext in ["AQ", "Ag", "Aw"] {
+        let body = json!({"item_id": item, "ciphertext": ciphertext});
+        let (s, _) = h
+            .call("POST", "/api/v1/items", Some(&cookie), Some(body))
+            .await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+    let empty = json!({"item_id": item, "ciphertext": ""});
+    let (s, _) = h
+        .call("POST", "/api/v1/items", Some(&cookie), Some(empty))
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    let (_, page) = h.call("GET", "/api/v1/items", Some(&cookie), None).await;
+    let rows = page["items"].as_array().unwrap();
+    let order: Vec<_> = rows.iter().map(|r| r["ciphertext"].clone()).collect();
+    assert_eq!(order, [json!("AQ"), json!("Ag"), json!("Aw")]);
+    assert!(
+        rows.iter().all(|r| r.get("seq").is_none()),
+        "seq stays server-side"
     );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(1)))
-            .await
-            .0,
-        StatusCode::CREATED
-    );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(1)))
-            .await
-            .0,
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(2)))
-            .await
-            .0,
-        StatusCode::CREATED
-    );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(4)))
-            .await
-            .0,
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(0)))
-            .await
-            .0,
-        StatusCode::BAD_REQUEST
-    );
+    assert_eq!(page["total"], json!(3));
 }
 
 #[tokio::test]
@@ -229,19 +214,19 @@ async fn items_sync_pages_and_total() {
     let (_, cookie) = h.user();
     let (_, other) = h.user();
     for _ in 0..450 {
-        let body = json!({"item_id": Uuid::new_v4(), "version": 1, "ciphertext": "AQID"});
+        let body = json!({"item_id": Uuid::new_v4(), "ciphertext": "AQID"});
         assert_eq!(
             h.call("POST", "/api/v1/items", Some(&cookie), Some(body))
                 .await
                 .0,
-            StatusCode::CREATED
+            StatusCode::NO_CONTENT
         );
     }
     h.call(
         "POST",
         "/api/v1/items",
         Some(&other),
-        Some(json!({"item_id": Uuid::new_v4(), "version": 1, "ciphertext": "AQID"})),
+        Some(json!({"item_id": Uuid::new_v4(), "ciphertext": "AQID"})),
     )
     .await;
 
@@ -617,8 +602,8 @@ async fn items_full_page_is_last() {
     let h = Harness::new().await;
     let (user, cookie) = h.user();
     sqlx::query(
-        "INSERT INTO items (user_id, item_id, version, ciphertext)
-         SELECT $1, gen_random_uuid(), 1, '\\x01' FROM generate_series(1, 200)",
+        "INSERT INTO items (user_id, item_id, ciphertext)
+         SELECT $1, gen_random_uuid(), '\\x01' FROM generate_series(1, 200)",
     )
     .bind(user)
     .execute(&h.app.db)

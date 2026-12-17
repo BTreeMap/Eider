@@ -1,12 +1,15 @@
 export type Store = "rows" | "outbox" | "meta";
 
+// rows and outbox use auto-increment keys, so key order is arrival order.
 export function open(name: string): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-        const req = indexedDB.open(name, 1);
+        const req = indexedDB.open(name, 2);
         req.onupgradeneeded = () => {
-            req.result.createObjectStore("rows", { keyPath: "seq" });
-            req.result.createObjectStore("outbox", { keyPath: "key" });
-            req.result.createObjectStore("meta");
+            const db = req.result;
+            for (const s of Array.from(db.objectStoreNames)) db.deleteObjectStore(s);
+            db.createObjectStore("rows", { autoIncrement: true });
+            db.createObjectStore("outbox", { autoIncrement: true });
+            db.createObjectStore("meta");
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
@@ -25,6 +28,7 @@ function store(db: IDBDatabase, name: Store, mode: IDBTransactionMode): IDBObjec
 }
 
 export const all = <T>(db: IDBDatabase, name: Store) => done(store(db, name, "readonly").getAll()) as Promise<T[]>;
+export const keys = (db: IDBDatabase, name: Store) => done(store(db, name, "readonly").getAllKeys());
 export const count = (db: IDBDatabase, name: Store) => done(store(db, name, "readonly").count());
 export const get = <T>(db: IDBDatabase, name: Store, key: IDBValidKey) =>
     done(store(db, name, "readonly").get(key)) as Promise<T | undefined>;

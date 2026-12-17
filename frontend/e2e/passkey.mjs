@@ -57,6 +57,19 @@ await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("fresh page load signs in and syncs");
 
+// An edit appends a newer row for the same item; after a reload the newest row must win.
+for (const label of ["first label", "second label"]) {
+    await page.getByLabel("Label for alice").fill(label);
+    await page.getByLabel("Label for alice").blur();
+    await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
+}
+await page.reload();
+await page.getByRole("button", { name: "Sign in with passkey" }).click();
+await page.getByRole("button", { name: "Accounts" }).click();
+const label = await page.getByLabel("Label for alice").inputValue({ timeout: 15000 });
+if (label !== "second label") throw new Error(`newest edit lost after reload: ${label}`);
+step("edits append rows and the newest wins after reload");
+
 // The session is still fresh from sign-in, so answer the first passkey change with reauth,
 // as the server would after two minutes, to drive the confirmation path (a sign-in bound to this user).
 let confirms = 0;

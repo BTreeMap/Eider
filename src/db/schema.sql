@@ -14,11 +14,9 @@ CREATE TABLE IF NOT EXISTS items (
     seq bigint GENERATED ALWAYS AS IDENTITY,
     user_id uuid NOT NULL,
     item_id uuid NOT NULL,
-    version integer NOT NULL CHECK (version > 0),
     ciphertext bytea NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (user_id, seq),
-    UNIQUE (user_id, item_id, version)
+    PRIMARY KEY (user_id, seq)
 );
 
 CREATE OR REPLACE FUNCTION eider_forbid() RETURNS trigger LANGUAGE plpgsql AS $$

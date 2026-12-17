@@ -21,24 +21,19 @@ export type Body = Account | Alias;
 
 export interface Entry<T extends Body = Body> {
     id: string;
-    version: number;
     body: T;
 }
 
+// Server order; the newest row of an item is its current value.
 export interface Row {
-    seq: number;
     item_id: string;
-    version: number;
     ciphertext: string;
 }
 
-// Highest version per item wins; versions that fail to decrypt never reach here.
+// Entries arrive oldest first, so the last one per item wins. Rows that fail to decrypt never reach here.
 export function fold(entries: Iterable<Entry>): Map<string, Entry> {
     const out = new Map<string, Entry>();
-    for (const e of entries) {
-        const cur = out.get(e.id);
-        if (!cur || e.version > cur.version) out.set(e.id, e);
-    }
+    for (const e of entries) out.set(e.id, e);
     return out;
 }
 

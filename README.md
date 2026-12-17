@@ -53,7 +53,7 @@ An invite expires after 24 hours by default (`eider invite --hours N`) and can b
 Our goal is to keep your alias list private from the server that stores it.
 
 1. The browser holds the keys. Each passkey's WebAuthn PRF output derives a key that wraps one random vault key, and the vault key encrypts every item with AES-GCM. Items are padded to 512-byte buckets, so their size does not reveal whether they hold an account or an alias.
-2. The server stores ciphertext in two tables, `credentials` and `items`. Database triggers make both append-only, so an alias, once recorded, is never deleted. Sync pages through `items` with a signed cursor and checks the total count on the last page.
+2. The server stores ciphertext in two tables, `credentials` and `items`. Database triggers make both append-only, so an alias, once recorded, is never deleted. An edit appends a new row, and the newest row of an item is its current value. Sync pages through `items` with a signed cursor and checks the total count on the last page.
 3. DuckDuckGo's API does not accept calls from browsers, so the server relays them. The browser seals access tokens and passphrases with HPKE (RFC 9180) to a key only the server process holds; proxies in front of it see ciphertext. The relay keeps nothing after a request.
 
 The server keeps no per-session state. Sessions, passkey ceremonies, invites and sync cursors are tokens signed with keys derived from `EIDER_SERVER_SECRET`.

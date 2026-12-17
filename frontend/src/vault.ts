@@ -1,4 +1,4 @@
-import { api, ApiError, explain } from "./api.ts";
+import { api, explain } from "./api.ts";
 import * as idb from "./idb.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
@@ -16,13 +16,6 @@ export interface Snapshot {
     aliases: Entry<Alias>[];
     pending: number;
     error: string | null;
-}
-
-interface Pending {
-    key: string;
-    item_id: string;
-    version: number;
-    ciphertext: string;
 }
 
 interface Page {
@@ -49,7 +42,7 @@ export class Vault {
     static async open(keys: Keys): Promise<Vault> {
         const v = new Vault(keys, await idb.open(`eider-${keys.userId}`));
         await v.absorb(await idb.all<Row>(v.db, "rows"));
-        await v.absorb(await idb.all<Pending>(v.db, "outbox"));
+        await v.absorb(await idb.all<Row>(v.db, "outbox"));
         v.pending = await idb.count(v.db, "outbox");
         v.emit();
         await v.sync().catch((e) => v.fail(e));
@@ -95,11 +88,10 @@ export class Vault {
         const itemId = id ?? crypto.randomUUID();
         const cur = this.entries.get(itemId);
         if (cur && !keepsFixedFields(cur.body, body)) throw new Error("This field cannot change.");
-        const version = (cur?.version ?? 0) + 1;
-        const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId, itemId, version), JSON.stringify(body));
-        const pending: Pending = { key: `${itemId}:${version}`, item_id: itemId, version, ciphertext: encode(ct) };
-        await idb.put(this.db, "outbox", pending);
-        this.entries.set(itemId, { id: itemId, version, body });
+        const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId, itemId), JSON.stringify(body));
+        const row: Row = { item_id: itemId, ciphertext: encode(ct) };
+        await idb.put(this.db, "outbox", row);
+        this.entries.set(itemId, { id: itemId, body });
         this.pending++;
         this.emit();
         void this.flush();
@@ -111,43 +103,31 @@ export class Vault {
         return this.flushing;
     }
 
+    // Posts the outbox in order; the rows come back through sync, which keeps local order equal to server order.
     private async drain() {
-        const queue = (await idb.all<Pending>(this.db, "outbox")).sort((a, b) => a.version - b.version);
-        for (const p of queue) {
-            try {
-                const { seq } = await api<{ seq: number }>("POST", "/items", {
-                    item_id: p.item_id,
-                    version: p.version,
-                    ciphertext: p.ciphertext,
-                });
-                await idb.put(this.db, "rows", { seq, item_id: p.item_id, version: p.version, ciphertext: p.ciphertext });
-            } catch (e) {
-                if (!(e instanceof ApiError && e.code === "conflict")) throw e;
-                const mine = await this.decrypt(p);
-                await idb.del(this.db, "outbox", p.key);
-                this.pending--;
-                await this.sync();
-                if (mine) await this.save(mine.id, mine.body);
-                continue;
-            }
-            await idb.del(this.db, "outbox", p.key);
+        const keys = await idb.keys(this.db, "outbox");
+        const rows = await idb.all<Row>(this.db, "outbox");
+        for (const [i, row] of rows.entries()) {
+            await api<void>("POST", "/items", row);
+            await idb.del(this.db, "outbox", keys[i]);
             this.pending--;
             this.error = null;
             this.emit();
         }
+        if (rows.length) await this.sync();
     }
 
-    private async decrypt(row: Pick<Row, "item_id" | "version" | "ciphertext">): Promise<Entry | null> {
+    private async decrypt(row: Row): Promise<Entry | null> {
         try {
-            const aad = itemAad(this.keys.userId, row.item_id, row.version);
+            const aad = itemAad(this.keys.userId, row.item_id);
             const body = parseBody(await openItem(this.keys.dek, aad, decode(row.ciphertext)));
-            return body && { id: row.item_id, version: row.version, body };
+            return body && { id: row.item_id, body };
         } catch {
             return null;
         }
     }
 
-    private async absorb(rows: Pick<Row, "item_id" | "version" | "ciphertext">[]) {
+    private async absorb(rows: Row[]) {
         const opened = (await Promise.all(rows.map((r) => this.decrypt(r)))).filter((e) => e !== null);
         this.entries = fold([...this.entries.values(), ...opened]);
     }

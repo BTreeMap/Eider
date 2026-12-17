@@ -28,11 +28,11 @@ test("dek wraps under prf kek and opens items bound to aad", async () => {
     const kek = await kekFromPrf(random(32));
     const dek = await newDek();
     const opened = await unwrapDek(await wrapDek(dek, kek), kek);
-    const aad = itemAad("u", "i", 1);
+    const aad = itemAad("u", "i");
     const ct = await sealItem(dek, aad, '{"a":1}');
     assert.equal(ct.length, 12 + 512 + 16);
     assert.equal(await openItem(opened, aad, ct), '{"a":1}');
-    await assert.rejects(openItem(opened, itemAad("u", "i", 2), ct));
+    await assert.rejects(openItem(opened, itemAad("u", "j"), ct));
     await assert.rejects(unwrapDek(await wrapDek(dek, kek), await kekFromPrf(random(32))));
 });
 
@@ -85,13 +85,14 @@ const alias = (over: Partial<Alias> = {}): Alias => ({
     ...over,
 });
 
-test("fold keeps the highest version", () => {
+test("fold keeps the newest entry per item", () => {
     const m = fold([
-        { id: "x", version: 1, body: alias({ label: "one" }) },
-        { id: "x", version: 3, body: alias({ label: "three" }) },
-        { id: "x", version: 2, body: alias({ label: "two" }) },
+        { id: "x", body: alias({ label: "one" }) },
+        { id: "y", body: alias({ label: "other" }) },
+        { id: "x", body: alias({ label: "two" }) },
     ]);
-    assert.equal((m.get("x")?.body as Alias).label, "three");
+    assert.equal(m.size, 2);
+    assert.equal((m.get("x")!.body as Alias).label, "two");
 });
 
 test("aliases keep their address forever", () => {

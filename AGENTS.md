@@ -32,6 +32,7 @@ Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server se
 
 - Server never sees plaintext vault data, PRF output, KEKs or DEKs. Build passkey JSON sent to server field by field.
 - Items append-only. No UPDATE, DELETE or TRUNCATE on `items`. No DELETE or TRUNCATE on `credentials`. Triggers enforce.
+- Edit = append. Newest decryptable row per item wins; undecryptable rows skipped. No versions. `seq` (bigint) stays server-side except inside signed cursor; client keeps server order via auto-increment IndexedDB keys. Item AAD = `user:item`.
 - Passkeys (via PRF) only way to open vault. No recovery code, no other bypass. User exists while user has credential row.
 - No deployment exists yet. Change schema and API to what is right. No migrations, no backward compatibility, until owner says deployment exists.
 - No alias deactivation in UI. If ever added: flag on permanent record.
