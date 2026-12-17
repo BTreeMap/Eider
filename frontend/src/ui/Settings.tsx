@@ -12,7 +12,7 @@ interface Credential {
     revoked_ms: number | null;
 }
 
-export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: () => void; onSignOut: () => void }) {
+export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }) {
     const [creds, setCreds] = useState<Credential[] | null>(null);
     const [version, setVersion] = useState(0);
     const { busy, error, run } = useAction();
@@ -74,10 +74,7 @@ export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: (
                     </Notice>
                 )}
             </Card>
-            <Card className="flex flex-wrap gap-2">
-                <Button tone="quiet" onClick={onLock}>Lock</Button>
-                <Button tone="quiet" onClick={onSignOut}>Sign out</Button>
-            </Card>
+            <Button tone="quiet" onClick={onLock}>Lock</Button>
         </div>
     );
 }

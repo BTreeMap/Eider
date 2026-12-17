@@ -17,9 +17,9 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
     if (!account) {
         return (
             <Card className="grid gap-3">
-                <h2 className="text-lg font-medium tracking-tight">Add a Duck account first</h2>
+                <h2 className="text-lg font-medium tracking-tight">No Duck account yet</h2>
                 <p className="text-sm text-muted">Eider generates private addresses through your DuckDuckGo Email Protection accounts.</p>
-                <Button onClick={onAddAccount}>Add account</Button>
+                <Button onClick={onAddAccount}>Sign in to a Duck account</Button>
             </Card>
         );
     }

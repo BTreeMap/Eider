@@ -49,6 +49,7 @@ Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server se
 - Files small, single-purpose. Every line is maintenance; prefer deleting to adding.
 - Dependencies at latest stable. Official actions pinned to `v{major}`.
 - UI dark-first: black canvas, white primary actions, translucent gray surfaces. Accent colors (`danger`, `pending`, `success`, `info` in `index.css`) mark state only. Sentence case everywhere.
+- UI vocabulary: Eider vault = lock/unlock (one Lock action, also ends session). DuckDuckGo account = sign in (same action adds new or refreshes known). Never mix.
 - Human docs (README): plain prose for humans, humanize rules. Agent docs (this file): caveman.
 
 ## Commits

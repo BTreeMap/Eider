@@ -26,11 +26,11 @@ export async function api<T>(method: "GET" | "POST", path: string, body?: unknow
 export function explain(e: unknown): string {
     if (e instanceof ApiError) {
         if (e.code === "upstream") {
-            if (e.upstream === 401) return "DuckDuckGo rejected the token or passphrase. To renew a token, add the account again under Accounts.";
+            if (e.upstream === 401) return "DuckDuckGo rejected the token or passphrase. Sign in to the account again under Accounts.";
             return e.upstream ? `DuckDuckGo answered ${e.upstream}.` : "DuckDuckGo is unreachable.";
         }
         const known: Record<string, string> = {
-            unauthorized: "Not signed in, or the invite is not valid.",
+            unauthorized: "The invite is not valid, or Eider locked. Unlock again.",
             rate_limited: "Too many requests to DuckDuckGo. Wait a minute.",
             ceremony: "The passkey prompt took too long. Try again.",
             stale: "Your device clock is off by more than five minutes.",

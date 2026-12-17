@@ -24,11 +24,11 @@ export function SignIn({ onUnlock }: { onUnlock: (keys: Keys) => void }) {
             {error && <Notice>{error}</Notice>}
             <Button onClick={submit} disabled={busy || (registering && !invite.trim())}>
                 <KeyRound size={18} aria-hidden />
-                {registering ? "Continue with passkey" : "Sign in with passkey"}
+                {registering ? "Continue with passkey" : "Unlock with passkey"}
             </Button>
             <div className="flex justify-center text-sm">
                 <Button tone="quiet" onClick={() => setRegistering(!registering)}>
-                    {registering ? "Sign in" : "Use an invite"}
+                    {registering ? "Unlock instead" : "Use an invite"}
                 </Button>
             </div>
         </Card>

@@ -31,7 +31,7 @@ docker compose up -d
 docker compose run --rm eider invite
 ```
 
-Open the site, choose **Use an invite** and paste the invite. Then add a second passkey under **Settings**: without one, losing your only passkey loses the list. Add a Duck account under **Accounts** to start generating aliases.
+Open the site, choose **Use an invite** and paste the invite. Then add a second passkey under **Settings**: without one, losing your only passkey loses the list. Sign in to a Duck account under **Accounts** to start generating aliases. When DuckDuckGo rejects an account's token later, sign in to it again the same way; Eider updates the account in place.
 
 Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out and gives the relay a new key, but the vault is unaffected.
 
@@ -72,7 +72,7 @@ We assume the server is honest while it is not compromised, and that a CDN or pr
 
 Only your passkeys can open the vault. If you lose all of them, the list stored in Eider is gone, though the aliases keep forwarding mail at DuckDuckGo. Keep at least two passkeys, ideally with different providers. Every passkey unwraps the same vault key, so the vault is only as strong as the weakest provider holding one.
 
-Adding or revoking a passkey requires a session issued in the last two minutes, similar to sudo mode on GitHub. A session is issued only right after a passkey check, so with an older session Eider first asks you to sign in with one of your passkeys again. If you cancel, you keep the session you had. The last active passkey cannot be revoked. Sessions have no server-side record, so ending one before it expires means rotating the secret.
+Adding or revoking a passkey requires a session issued in the last two minutes, similar to sudo mode on GitHub. A session is issued only right after a passkey check, so with an older session Eider first asks you to unlock again with one of your passkeys. If you cancel, you keep the session you had. The last active passkey cannot be revoked. Sessions have no server-side record, so ending one before it expires means rotating the secret.
 
 DuckDuckGo's email API is unofficial and may change without notice.
 

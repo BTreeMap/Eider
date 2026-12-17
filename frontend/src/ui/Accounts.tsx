@@ -7,15 +7,14 @@ import { useAction } from "./useAction.ts";
 
 type Step = { kind: "closed" } | { kind: "username" } | { kind: "otp"; username: Username } | { kind: "token" };
 
-export function Accounts({ vault, snap, adding }: { vault: Vault; snap: Snapshot; adding: boolean }) {
+// One action for new and known accounts: signing in adds a new account or refreshes a known one's token.
+export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: Snapshot; adding: boolean; onDone?: () => void }) {
     const [step, setStep] = useState<Step>(adding ? { kind: "username" } : { kind: "closed" });
     const [input, setInput] = useState("");
     const [secret, setSecret] = useState("");
     const { busy, error, run } = useAction();
 
     const name = username(input);
-    const known = name !== null && snap.accounts.has(name);
-    const title = known ? `Sign in to ${name}@duck.com again` : "Add Duck account";
 
     // A known username keeps its label and archive flag and gets the new credentials.
     const store = (fresh: Pick<Account, "username" | "token" | "email">) => vault.save(signedIn(snap.accounts.get(fresh.username), fresh));
@@ -24,6 +23,10 @@ export function Accounts({ vault, snap, adding }: { vault: Vault; snap: Snapshot
         setStep({ kind: "closed" });
         setInput("");
         setSecret("");
+    };
+    const done = () => {
+        reset();
+        onDone?.();
     };
 
     return (
@@ -36,10 +39,10 @@ export function Accounts({ vault, snap, adding }: { vault: Vault; snap: Snapshot
                     aliases={snap.aliases.filter((x) => x.account === a.username).length}
                 />
             ))}
-            {step.kind === "closed" && <Button onClick={() => setStep({ kind: "username" })}>Add Duck account</Button>}
+            {step.kind === "closed" && <Button onClick={() => setStep({ kind: "username" })}>Sign in to a Duck account</Button>}
             {step.kind !== "closed" && (
                 <Card className="grid gap-4">
-                    <h2 className="text-lg font-medium tracking-tight">{title}</h2>
+                    <h2 className="text-lg font-medium tracking-tight">Sign in to a Duck account</h2>
                     {(step.kind === "username" || step.kind === "token") && (
                         <Field label="Duck address" placeholder="you@duck.com" value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" />
                     )}
@@ -72,17 +75,17 @@ export function Accounts({ vault, snap, adding }: { vault: Vault; snap: Snapshot
                             <Button disabled={busy || !secret.trim()} onClick={() => run(async () => {
                                 const a = await ddg.login(step.username, secret);
                                 await store({ username: username(a.username) ?? step.username, token: a.access_token, email: a.email });
-                                reset();
+                                done();
                             })}>
-                                {known ? "Sign in" : "Add account"}
+                                Sign in
                             </Button>
                         )}
                         {step.kind === "token" && (
                             <Button disabled={busy || !name || !secret.trim()} onClick={() => run(async () => {
                                 await store({ username: name!, token: secret.trim(), email: snap.accounts.get(name!)?.email ?? "" });
-                                reset();
+                                done();
                             })}>
-                                {known ? "Sign in" : "Add account"}
+                                Sign in
                             </Button>
                         )}
                         <Button tone="quiet" onClick={reset}>Cancel</Button>

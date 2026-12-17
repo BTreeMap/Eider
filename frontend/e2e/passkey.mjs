@@ -32,30 +32,32 @@ await page.goto(BASE);
 await page.getByRole("button", { name: "Use an invite" }).click();
 await page.getByLabel("Invite").fill(invite);
 await page.getByRole("button", { name: "Continue with passkey" }).click();
-await page.getByText("Add a Duck account first").waitFor({ timeout: 15000 });
+await page.getByText("No Duck account yet").waitFor({ timeout: 15000 });
 step("registered and unlocked with empty vault");
 
-await page.getByRole("button", { name: "Add account" }).click();
+await page.getByRole("button", { name: "Sign in to a Duck account" }).click();
 await page.getByLabel("Duck address").fill("alice@duck.com");
 await page.getByRole("button", { name: "Use an access token" }).click();
 await page.getByLabel("Access token").fill("tok-123");
-await page.getByRole("button", { name: "Add account" }).click();
-await page.getByText("alice@duck.com").waitFor();
+await page.getByRole("button", { name: "Sign in", exact: true }).click();
+await page.getByRole("button", { name: "Generate private address" }).waitFor();
 await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
+await page.getByRole("button", { name: "Accounts" }).click();
+await page.getByText("alice@duck.com").waitFor();
 step("account saved and synced");
 
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Lock" }).click();
-await page.getByRole("button", { name: "Sign in with passkey" }).click();
+await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
-step("signed in again; account decrypted from server");
+step("unlocked again; account decrypted from server");
 
 await page.reload();
-await page.getByRole("button", { name: "Sign in with passkey" }).click();
+await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
-step("fresh page load signs in and syncs");
+step("fresh page load unlocks and syncs");
 
 // An edit appends a newer row for the same item; after a reload the newest row must win.
 for (const label of ["first label", "second label"]) {
@@ -64,14 +66,14 @@ for (const label of ["first label", "second label"]) {
     await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
 }
 await page.reload();
-await page.getByRole("button", { name: "Sign in with passkey" }).click();
+await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
 const label = await page.getByLabel("Label for alice").inputValue({ timeout: 15000 });
 if (label !== "second label") throw new Error(`newest edit lost after reload: ${label}`);
 step("edits append rows and the newest wins after reload");
 
-// Adding a known account again refreshes its token in place: one account, label kept.
-await page.getByRole("button", { name: "Add Duck account" }).click();
+// Signing in to a known account refreshes its token in place: one account, label kept.
+await page.getByRole("button", { name: "Sign in to a Duck account" }).click();
 await page.getByLabel("Duck address").fill("alice@duck.com");
 await page.getByRole("button", { name: "Use an access token" }).click();
 await page.getByLabel("Access token").fill("tok-456");
@@ -79,7 +81,7 @@ await page.getByRole("button", { name: "Sign in", exact: true }).click();
 await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
 if ((await page.getByText("alice@duck.com").count()) !== 1) throw new Error("signing in again duplicated the account");
 if ((await page.getByLabel("Label for alice").inputValue()) !== "second label") throw new Error("signing in again lost the label");
-step("adding a known account again updates it in place");
+step("signing in to a known account updates it in place");
 
 // The session is still fresh from sign-in, so answer the first passkey change with reauth,
 // as the server would after two minutes, to drive the confirmation path (a sign-in bound to this user).
@@ -106,7 +108,7 @@ await page.unrouteAll();
 
 await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first.authenticatorId });
 await page.getByRole("button", { name: "Lock" }).click();
-await page.getByRole("button", { name: "Sign in with passkey" }).click();
+await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("second passkey unlocks the same vault");
