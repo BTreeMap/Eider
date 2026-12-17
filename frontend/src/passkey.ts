@@ -17,7 +17,8 @@ function descriptors(list: Json[] | undefined): PublicKeyCredentialDescriptor[] 
 
 function prfOutput(cred: PublicKeyCredential): ArrayBuffer | undefined {
     const first = cred.getClientExtensionResults().prf?.results?.first;
-    return first instanceof ArrayBuffer ? first : (first as ArrayBufferView | undefined)?.buffer as ArrayBuffer | undefined;
+    if (!first || first instanceof ArrayBuffer) return first;
+    return new Uint8Array(first.buffer, first.byteOffset, first.byteLength).slice().buffer;
 }
 
 // Built field by field so PRF output can never reach the server.

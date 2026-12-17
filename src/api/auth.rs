@@ -34,8 +34,8 @@ pub struct RegisterStart {
 pub struct RegisterOptions {
     options: CreationChallengeResponse,
     ceremony: String,
-    #[serde(skip_serializing_if = "Option::is_none", with = "opt_b64")]
-    recovery_wrapped_dek: Option<Vec<u8>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_wrapped_dek: Option<String>,
 }
 
 pub async fn register_start(
@@ -76,7 +76,7 @@ pub async fn recover_start(
         return Err(ApiError::Unauthorized);
     }
     let mut opts = registration(&app, req.user_id, false).await?;
-    opts.recovery_wrapped_dek = Some(recovery.wrapped_dek);
+    opts.recovery_wrapped_dek = Some(URL_SAFE_NO_PAD.encode(recovery.wrapped_dek));
     Ok(Json(opts))
 }
 
@@ -269,15 +269,4 @@ fn bounded(wrapped: &[u8]) -> Result<(), ApiError> {
         return Err(ApiError::BadRequest("wrapped_dek"));
     }
     Ok(())
-}
-
-mod opt_b64 {
-    use serde::Serializer;
-
-    pub fn serialize<S: Serializer>(bytes: &Option<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
-        match bytes {
-            Some(b) => crate::b64::serialize(b, s),
-            None => s.serialize_none(),
-        }
-    }
 }
