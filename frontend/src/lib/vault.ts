@@ -1,6 +1,27 @@
+declare const brand: unique symbol;
+// A Duck account's username, without @duck.com. Identifies an account.
+export type Username = string & { readonly [brand]: "Username" };
+// A full alias address ending in @duck.com. Identifies an alias.
+export type Address = string & { readonly [brand]: "Address" };
+
+const LOCAL = /^[a-z0-9-]{1,64}$/;
+const USERNAME = /^[a-z0-9]{1,64}$/;
+
+const localPart = (raw: string) => raw.trim().toLowerCase().replace(/@duck\.com$/, "");
+
+export function username(raw: string): Username | null {
+    const s = localPart(raw);
+    return USERNAME.test(s) ? (s as Username) : null;
+}
+
+export function address(raw: string): Address | null {
+    const s = localPart(raw);
+    return LOCAL.test(s) ? (`${s}@duck.com` as Address) : null;
+}
+
 export interface Account {
     type: "account";
-    username: string;
+    username: Username;
     token: string;
     email: string;
     label: string;
@@ -9,8 +30,8 @@ export interface Account {
 
 export interface Alias {
     type: "alias";
-    address: string;
-    account: string;
+    address: Address;
+    account: Username;
     created: number;
     label: string;
     notes: string;
@@ -19,42 +40,66 @@ export interface Alias {
 
 export type Body = Account | Alias;
 
-export interface Entry<T extends Body = Body> {
-    id: string;
-    body: T;
-}
-
-// Server order; the newest row of an item is its current value.
+// Server order; the newest row for an identity is its current value.
 export interface Row {
-    item_id: string;
     ciphertext: string;
 }
 
-// Entries arrive oldest first, so the last one per item wins. Rows that fail to decrypt never reach here.
-export function fold(entries: Iterable<Entry>): Map<string, Entry> {
-    const out = new Map<string, Entry>();
-    for (const e of entries) out.set(e.id, e);
-    return out;
+export interface State {
+    accounts: Map<Username, Account>;
+    aliases: Map<Address, Alias>;
 }
 
-const FIXED: Record<Body["type"], readonly string[]> = {
-    account: ["type"],
-    alias: ["type", "address", "account", "created"],
-};
+export const emptyState = (): State => ({ accounts: new Map(), aliases: new Map() });
 
-export function keepsFixedFields(prev: Body, next: Body): boolean {
-    const p = prev as unknown as Record<string, unknown>;
-    const n = next as unknown as Record<string, unknown>;
-    return FIXED[prev.type].every((k) => p[k] === n[k]);
+// Rows are applied oldest first, so a later row for the same identity replaces the earlier one.
+export function apply(state: State, body: Body): void {
+    if (body.type === "account") state.accounts.set(body.username, body);
+    else state.aliases.set(body.address, body);
 }
 
+// An alias's address is its identity; the account that made it and when cannot change either.
+export function keepsIdentity(prev: Alias, next: Alias): boolean {
+    return prev.account === next.account && prev.created === next.created;
+}
+
+// Signing in to a known account refreshes its credentials and keeps the user's label and archive flag.
+export function signedIn(prev: Account | undefined, fresh: Pick<Account, "username" | "token" | "email">): Account {
+    return { type: "account", label: prev?.label ?? fresh.username, archived: prev?.archived ?? false, ...fresh };
+}
+
+const str = (v: unknown): v is string => typeof v === "string";
+
+// Accepts only a well-formed body, rebuilt field by field; anything else is skipped like an unreadable row.
 export function parseBody(json: string): Body | null {
+    let v: Record<string, unknown>;
     try {
-        const v = JSON.parse(json) as Body;
-        return v.type === "account" || v.type === "alias" ? v : null;
+        v = JSON.parse(json);
     } catch {
         return null;
     }
+    if (v === null || typeof v !== "object") return null;
+    if (v.type === "account") {
+        const u = str(v.username) ? username(v.username) : null;
+        if (!u || u !== v.username || !str(v.token) || !str(v.email) || !str(v.label) || typeof v.archived !== "boolean") return null;
+        return { type: "account", username: u, token: v.token, email: v.email, label: v.label, archived: v.archived };
+    }
+    if (v.type === "alias") {
+        const addr = str(v.address) ? address(v.address) : null;
+        const acct = str(v.account) ? username(v.account) : null;
+        const active = v.active === null || typeof v.active === "boolean";
+        if (!addr || !acct || addr !== v.address || acct !== v.account || !Number.isFinite(v.created) || !str(v.label) || !str(v.notes) || !active) return null;
+        return {
+            type: "alias",
+            address: addr,
+            account: acct,
+            created: v.created as number,
+            label: v.label,
+            notes: v.notes,
+            active: v.active as boolean | null,
+        };
+    }
+    return null;
 }
 
 export function matches(alias: Alias, account: Account | undefined, query: string): boolean {
@@ -63,8 +108,4 @@ export function matches(alias: Alias, account: Account | undefined, query: strin
     return [alias.address, alias.label, alias.notes, account?.label ?? "", account?.username ?? ""].some((f) =>
         f.toLowerCase().includes(q),
     );
-}
-
-export function duckAddress(local: string): string {
-    return local.endsWith("@duck.com") ? local : `${local}@duck.com`;
 }

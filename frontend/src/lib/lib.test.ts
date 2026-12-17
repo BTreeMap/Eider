@@ -14,7 +14,7 @@ import {
 } from "./crypto.ts";
 import { openReply, seal } from "./seal.ts";
 import { replyAddress } from "./compose.ts";
-import { fold, keepsFixedFields, type Alias } from "./vault.ts";
+import { address, apply, emptyState, keepsIdentity, parseBody, signedIn, username, type Alias } from "./vault.ts";
 
 test("base64url round trip", () => {
     for (const n of [0, 1, 2, 3, 31, 32, 33]) {
@@ -28,11 +28,11 @@ test("dek wraps under prf kek and opens items bound to aad", async () => {
     const kek = await kekFromPrf(random(32));
     const dek = await newDek();
     const opened = await unwrapDek(await wrapDek(dek, kek), kek);
-    const aad = itemAad("u", "i");
+    const aad = itemAad("u");
     const ct = await sealItem(dek, aad, '{"a":1}');
     assert.equal(ct.length, 12 + 512 + 16);
     assert.equal(await openItem(opened, aad, ct), '{"a":1}');
-    await assert.rejects(openItem(opened, itemAad("u", "j"), ct));
+    await assert.rejects(openItem(opened, itemAad("v"), ct));
     await assert.rejects(unwrapDek(await wrapDek(dek, kek), await kekFromPrf(random(32))));
 });
 
@@ -76,8 +76,8 @@ test("reply address", () => {
 
 const alias = (over: Partial<Alias> = {}): Alias => ({
     type: "alias",
-    address: "a@duck.com",
-    account: "acc",
+    address: address("quiet-river")!,
+    account: username("alice")!,
     created: 1,
     label: "",
     notes: "",
@@ -85,18 +85,42 @@ const alias = (over: Partial<Alias> = {}): Alias => ({
     ...over,
 });
 
-test("fold keeps the newest entry per item", () => {
-    const m = fold([
-        { id: "x", body: alias({ label: "one" }) },
-        { id: "y", body: alias({ label: "other" }) },
-        { id: "x", body: alias({ label: "two" }) },
-    ]);
-    assert.equal(m.size, 2);
-    assert.equal((m.get("x")!.body as Alias).label, "two");
+test("usernames and addresses are normalized and validated", () => {
+    assert.equal(username(" Alice@duck.com "), "alice");
+    assert.equal(username("al-ice"), null);
+    assert.equal(address("Quiet-River"), "quiet-river@duck.com");
+    assert.equal(address("quiet-river@duck.com"), "quiet-river@duck.com");
+    assert.equal(address("bad local"), null);
 });
 
-test("aliases keep their address forever", () => {
-    assert.ok(keepsFixedFields(alias(), alias({ label: "new", active: false })));
-    assert.ok(!keepsFixedFields(alias(), alias({ address: "b@duck.com" })));
-    assert.ok(!keepsFixedFields(alias(), alias({ account: "other" })));
+test("the newest row per identity wins", () => {
+    const s = emptyState();
+    apply(s, alias({ label: "one" }));
+    apply(s, alias({ address: address("other")! }));
+    apply(s, alias({ label: "two" }));
+    assert.equal(s.aliases.size, 2);
+    assert.equal(s.aliases.get(address("quiet-river")!)!.label, "two");
+});
+
+test("an alias keeps its account and creation time", () => {
+    assert.ok(keepsIdentity(alias(), alias({ label: "new", active: false })));
+    assert.ok(!keepsIdentity(alias(), alias({ account: username("bob")! })));
+    assert.ok(!keepsIdentity(alias(), alias({ created: 2 })));
+});
+
+test("signing in again refreshes credentials and keeps label and archive flag", () => {
+    const fresh = { username: username("alice")!, token: "t2", email: "a@b.c" };
+    assert.deepEqual(signedIn(undefined, fresh), { type: "account", label: "alice", archived: false, ...fresh });
+    const prev = { ...signedIn(undefined, { ...fresh, token: "t1" }), label: "Work", archived: true };
+    assert.deepEqual(signedIn(prev, fresh), { ...prev, token: "t2" });
+});
+
+test("parseBody accepts only well-formed bodies", () => {
+    const a = alias({ label: "x" });
+    assert.deepEqual(parseBody(JSON.stringify({ ...a, extra: 1 })), a);
+    assert.equal(parseBody(JSON.stringify({ ...a, address: "Quiet-River@duck.com" })), null);
+    assert.equal(parseBody(JSON.stringify({ ...a, created: "1" })), null);
+    assert.equal(parseBody(JSON.stringify({ type: "account", username: "alice", token: "t", email: "", label: "" })), null);
+    assert.equal(parseBody("null"), null);
+    assert.equal(parseBody("{"), null);
 });

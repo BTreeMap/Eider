@@ -8,8 +8,8 @@ export function Compose({ snap }: { snap: Snapshot }) {
     const [from, setFrom] = useState("");
     const result = to && from ? replyAddress(to, from) : null;
     const options = [
-        ...snap.accounts.map((a) => `${a.body.username}@duck.com`),
-        ...snap.aliases.map((a) => a.body.address),
+        ...[...snap.accounts.keys()].map((u) => `${u}@duck.com`),
+        ...snap.aliases.map((a) => a.address),
     ];
 
     return (

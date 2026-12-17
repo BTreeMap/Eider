@@ -13,7 +13,6 @@ CREATE INDEX IF NOT EXISTS credentials_user ON credentials (user_id);
 CREATE TABLE IF NOT EXISTS items (
     seq bigint GENERATED ALWAYS AS IDENTITY,
     user_id uuid NOT NULL,
-    item_id uuid NOT NULL,
     ciphertext bytea NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, seq)

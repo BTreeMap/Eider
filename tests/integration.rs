@@ -155,13 +155,12 @@ async fn schema_is_append_only() {
     let h = Harness::new().await;
     let (user, cookie) = h.user();
     add_credential(&h, user, Uuid::new_v4().as_bytes()).await;
-    let item = Uuid::new_v4();
     let (s, _) = h
         .call(
             "POST",
             "/api/v1/items",
             Some(&cookie),
-            Some(json!({"item_id": item, "ciphertext": "AAAA"})),
+            Some(json!({"ciphertext": "AAAA"})),
         )
         .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
@@ -183,15 +182,14 @@ async fn schema_is_append_only() {
 async fn items_append_in_order() {
     let h = Harness::new().await;
     let (_, cookie) = h.user();
-    let item = Uuid::new_v4();
     for ciphertext in ["AQ", "Ag", "Aw"] {
-        let body = json!({"item_id": item, "ciphertext": ciphertext});
+        let body = json!({ "ciphertext": ciphertext });
         let (s, _) = h
             .call("POST", "/api/v1/items", Some(&cookie), Some(body))
             .await;
         assert_eq!(s, StatusCode::NO_CONTENT);
     }
-    let empty = json!({"item_id": item, "ciphertext": ""});
+    let empty = json!({ "ciphertext": "" });
     let (s, _) = h
         .call("POST", "/api/v1/items", Some(&cookie), Some(empty))
         .await;
@@ -214,7 +212,7 @@ async fn items_sync_pages_and_total() {
     let (_, cookie) = h.user();
     let (_, other) = h.user();
     for _ in 0..450 {
-        let body = json!({"item_id": Uuid::new_v4(), "ciphertext": "AQID"});
+        let body = json!({"ciphertext": "AQID"});
         assert_eq!(
             h.call("POST", "/api/v1/items", Some(&cookie), Some(body))
                 .await
@@ -226,7 +224,7 @@ async fn items_sync_pages_and_total() {
         "POST",
         "/api/v1/items",
         Some(&other),
-        Some(json!({"item_id": Uuid::new_v4(), "ciphertext": "AQID"})),
+        Some(json!({"ciphertext": "AQID"})),
     )
     .await;
 
@@ -602,8 +600,8 @@ async fn items_full_page_is_last() {
     let h = Harness::new().await;
     let (user, cookie) = h.user();
     sqlx::query(
-        "INSERT INTO items (user_id, item_id, ciphertext)
-         SELECT $1, gen_random_uuid(), '\\x01' FROM generate_series(1, 200)",
+        "INSERT INTO items (user_id, ciphertext)
+         SELECT $1, '\\x01' FROM generate_series(1, 200)",
     )
     .bind(user)
     .execute(&h.app.db)

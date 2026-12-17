@@ -59,6 +59,7 @@ export async function openItem(dek: CryptoKey, aad: string, data: Bytes): Promis
     return td.decode(pt).trimEnd();
 }
 
-export function itemAad(userId: string, itemId: string): string {
-    return `${userId}:${itemId}`;
+// Binds each item to its user; the identity inside the authenticated plaintext binds the rest.
+export function itemAad(userId: string): string {
+    return userId;
 }

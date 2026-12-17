@@ -70,6 +70,16 @@ const label = await page.getByLabel("Label for alice").inputValue({ timeout: 150
 if (label !== "second label") throw new Error(`newest edit lost after reload: ${label}`);
 step("edits append rows and the newest wins after reload");
 
+// Signing in to a known account again refreshes its token in place: one account, label kept.
+await page.getByRole("button", { name: "Sign in again" }).click();
+await page.getByRole("button", { name: "Use an access token" }).click();
+await page.getByLabel("Access token").fill("tok-456");
+await page.getByRole("button", { name: "Sign in", exact: true }).click();
+await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
+if ((await page.getByText("alice@duck.com").count()) !== 1) throw new Error("signing in again duplicated the account");
+if ((await page.getByLabel("Label for alice").inputValue()) !== "second label") throw new Error("signing in again lost the label");
+step("signing in again updates the account in place");
+
 // The session is still fresh from sign-in, so answer the first passkey change with reauth,
 // as the server would after two minutes, to drive the confirmation path (a sign-in bound to this user).
 let confirms = 0;

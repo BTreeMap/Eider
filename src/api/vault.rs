@@ -4,7 +4,6 @@ use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use super::{ApiError, Session};
 use crate::app::App;
@@ -57,7 +56,6 @@ pub async fn page(
 
 #[derive(Deserialize)]
 pub struct PutItem {
-    item_id: Uuid,
     #[serde(with = "crate::b64")]
     ciphertext: Vec<u8>,
 }
@@ -70,6 +68,6 @@ pub async fn put(
     if req.ciphertext.is_empty() || req.ciphertext.len() > MAX_CIPHERTEXT_LEN {
         return Err(ApiError::BadRequest("ciphertext"));
     }
-    items::append(&app.db, user, req.item_id, &req.ciphertext).await?;
+    items::append(&app.db, user, &req.ciphertext).await?;
     Ok(StatusCode::NO_CONTENT)
 }

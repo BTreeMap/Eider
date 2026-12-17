@@ -2,7 +2,7 @@ import { api, explain } from "./api.ts";
 import * as idb from "./idb.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
-import { fold, keepsFixedFields, parseBody, type Account, type Alias, type Body, type Entry, type Row } from "./lib/vault.ts";
+import { apply, emptyState, keepsIdentity, parseBody, type Account, type Alias, type Body, type Row, type Username } from "./lib/vault.ts";
 
 export interface Keys {
     userId: string;
@@ -12,8 +12,8 @@ export interface Keys {
 }
 
 export interface Snapshot {
-    accounts: Entry<Account>[];
-    aliases: Entry<Alias>[];
+    accounts: ReadonlyMap<Username, Account>;
+    aliases: readonly Alias[]; // newest first
     pending: number;
     error: string | null;
 }
@@ -27,12 +27,12 @@ interface Page {
 export class Vault {
     readonly keys: Keys;
     private readonly db: IDBDatabase;
-    private entries = new Map<string, Entry>();
+    private state = emptyState();
     private pending = 0;
     private error: string | null = null;
     private flushing: Promise<void> = Promise.resolve();
     private listeners = new Set<() => void>();
-    private snapshot: Snapshot = { accounts: [], aliases: [], pending: 0, error: null };
+    private snapshot: Snapshot = { accounts: new Map(), aliases: [], pending: 0, error: null };
 
     private constructor(keys: Keys, db: IDBDatabase) {
         this.keys = keys;
@@ -84,18 +84,16 @@ export class Vault {
         throw new Error("Sync did not converge; the server and this device disagree.");
     }
 
-    async save(id: string | null, body: Body): Promise<string> {
-        const itemId = id ?? crypto.randomUUID();
-        const cur = this.entries.get(itemId);
-        if (cur && !keepsFixedFields(cur.body, body)) throw new Error("This field cannot change.");
-        const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId, itemId), JSON.stringify(body));
-        const row: Row = { item_id: itemId, ciphertext: encode(ct) };
+    async save(body: Body): Promise<void> {
+        const prev = body.type === "alias" ? this.state.aliases.get(body.address) : undefined;
+        if (prev && body.type === "alias" && !keepsIdentity(prev, body)) throw new Error("An alias keeps its account and creation time.");
+        const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId), JSON.stringify(body));
+        const row: Row = { ciphertext: encode(ct) };
         await idb.put(this.db, "outbox", row);
-        this.entries.set(itemId, { id: itemId, body });
+        apply(this.state, body);
         this.pending++;
         this.emit();
         void this.flush();
-        return itemId;
     }
 
     flush(): Promise<void> {
@@ -117,19 +115,17 @@ export class Vault {
         if (rows.length) await this.sync();
     }
 
-    private async decrypt(row: Row): Promise<Entry | null> {
+    private async decrypt(row: Row): Promise<Body | null> {
         try {
-            const aad = itemAad(this.keys.userId, row.item_id);
-            const body = parseBody(await openItem(this.keys.dek, aad, decode(row.ciphertext)));
-            return body && { id: row.item_id, body };
+            return parseBody(await openItem(this.keys.dek, itemAad(this.keys.userId), decode(row.ciphertext)));
         } catch {
             return null;
         }
     }
 
+    // Decrypts in parallel, applies in order.
     private async absorb(rows: Row[]) {
-        const opened = (await Promise.all(rows.map((r) => this.decrypt(r)))).filter((e) => e !== null);
-        this.entries = fold([...this.entries.values(), ...opened]);
+        for (const body of await Promise.all(rows.map((r) => this.decrypt(r)))) if (body) apply(this.state, body);
     }
 
     private fail(e: unknown) {
@@ -138,12 +134,9 @@ export class Vault {
     }
 
     private emit() {
-        const all = [...this.entries.values()];
         this.snapshot = {
-            accounts: all.filter((e): e is Entry<Account> => e.body.type === "account"),
-            aliases: all
-                .filter((e): e is Entry<Alias> => e.body.type === "alias")
-                .sort((a, b) => b.body.created - a.body.created),
+            accounts: new Map(this.state.accounts),
+            aliases: [...this.state.aliases.values()].sort((a, b) => b.created - a.created),
             pending: this.pending,
             error: this.error,
         };

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { ddg } from "../relay.ts";
-import { matches, type Account, type Alias, type Entry } from "../lib/vault.ts";
+import { matches, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Button, Card, CopyButton, Notice, INPUT } from "./kit.tsx";
 import { useAction } from "./useAction.ts";
@@ -11,8 +11,7 @@ const STEP = 100;
 export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     const [query, setQuery] = useState("");
     const [shown, setShown] = useState(STEP);
-    const accounts = new Map(snap.accounts.map((a) => [a.id, a.body]));
-    const hits = snap.aliases.filter((a) => matches(a.body, accounts.get(a.body.account), query));
+    const hits = snap.aliases.filter((a) => matches(a, snap.accounts.get(a.account), query));
 
     return (
         <div className="grid gap-4">
@@ -30,7 +29,7 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
             {hits.length === 0 && <p className="text-center text-sm text-muted">{snap.aliases.length ? "No matches." : "No aliases yet."}</p>}
             <ul className="grid gap-3">
                 {hits.slice(0, shown).map((a) => (
-                    <AliasRow key={a.id} vault={vault} alias={a} account={accounts.get(a.body.account)} />
+                    <AliasRow key={a.address} vault={vault} alias={a} account={snap.accounts.get(a.account)} />
                 ))}
             </ul>
             {hits.length > shown && (
@@ -42,14 +41,13 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     );
 }
 
-function AliasRow({ vault, alias, account }: { vault: Vault; alias: Entry<Alias>; account: Account | undefined }) {
-    const a = alias.body;
+function AliasRow({ vault, alias: a, account }: { vault: Vault; alias: Alias; account: Account | undefined }) {
     const { busy, error, run } = useAction();
-    const save = (patch: Partial<Alias>) => run(async () => void (await vault.save(alias.id, { ...a, ...patch })));
+    const save = (patch: Partial<Pick<Alias, "label" | "notes">>) => run(() => vault.save({ ...a, ...patch }));
     const check = () =>
         run(async () => {
-            if (!account) throw new Error("The account for this alias is missing.");
-            await vault.save(alias.id, { ...a, active: await ddg.status(account.token, a.address) });
+            if (!account) throw new Error(`The account ${a.account}@duck.com is not in Eider. Add it under Accounts.`);
+            await vault.save({ ...a, active: await ddg.status(account.token, a.address) });
         });
     const [status, tone] =
         a.active === null ? ["Not owned by this account", "text-danger"] : a.active ? ["Active", "text-success"] : ["Deactivated", "text-pending"];
