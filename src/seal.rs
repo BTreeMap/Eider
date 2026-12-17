@@ -147,6 +147,19 @@ mod tests {
         assert_eq!(new.open(&env, "/p").err(), Some(SealError::UnknownKid));
     }
 
+    // Produced by frontend/src/lib/seal.ts with HPKE DeriveKeyPair([7; 32]).
+    #[test]
+    fn opens_browser_envelope() {
+        let key = SealKey::derive(&[7; 32]);
+        assert_eq!(
+            URL_SAFE_NO_PAD.encode(&key.public),
+            "X9R2M7XkP8p7rRv75CT-rLF12dTUow8Wbb0wY28LRGs"
+        );
+        let env = "ShCovs85uTM.O5MkMd6TbE-P59NLdjm5RN-s1Wxk_lafiw2FI3EuzAwtOsS530Z9jM0ZB6S3giLtiMazGGkL3hq8Emqh2bMV0Ytiw9Q_VGnrZpNAfCKZ5MTHcpEo";
+        let opened = key.open(env, "/api/v1/ddg/login").unwrap();
+        assert_eq!(opened.plaintext, br#"{"otp":"one two","ts":1700000000000}"#);
+    }
+
     #[test]
     fn deterministic_key() {
         assert_eq!(
