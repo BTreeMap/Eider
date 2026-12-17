@@ -47,7 +47,7 @@ Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out and makes clie
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `DATABASE_URL` | yes | PostgreSQL 18 or later connection string |
 | `EIDER_SERVER_SECRET` | yes | Any string of 32 bytes or more; every server key is derived from it |
 | `EIDER_RP_ID` | yes | Passkey relying party ID: the site's domain, e.g. `eider.example.com` |
 | `EIDER_ORIGIN` | yes | Exact origin users load, e.g. `https://eider.example.com` |
