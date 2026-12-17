@@ -248,3 +248,36 @@ mod tests {
         assert_eq!(registration_state(&key(), &reg).unwrap().0, user);
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    // Freshness means exactly iat <= now <= iat + FRESH_MS, for every pair of
+    // u64 timestamps, with no overflow.
+    #[kani::proof]
+    fn fresh_at_is_the_window() {
+        let (iat, now): (u64, u64) = (kani::any(), kani::any());
+        let spec =
+            (iat as u128) <= (now as u128) && (now as u128) <= (iat as u128) + FRESH_MS as u128;
+        assert_eq!(fresh_at(iat, now), spec);
+    }
+
+    // Freshness only ends: once stale, a session stays stale as time moves on.
+    #[kani::proof]
+    fn staleness_is_permanent() {
+        let (iat, now, later): (u64, u64, u64) = (kani::any(), kani::any(), kani::any());
+        kani::assume(iat <= now && now <= later);
+        if !fresh_at(iat, now) {
+            kani::cover!(now > iat, "a stale session");
+            assert!(!fresh_at(iat, later));
+        }
+    }
+
+    // A session is fresh at the moment it is issued.
+    #[kani::proof]
+    fn fresh_when_issued() {
+        let now: u64 = kani::any();
+        assert!(fresh_at(now, now));
+    }
+}

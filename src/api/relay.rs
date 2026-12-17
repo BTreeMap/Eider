@@ -46,7 +46,7 @@ fn open<T: DeserializeOwned>(
     })?;
     let fresh: Fresh<T> =
         serde_json::from_slice(&opened.plaintext).map_err(|_| ApiError::BadRequest("sealed"))?;
-    if now_ms().abs_diff(fresh.ts) > FRESHNESS_MS {
+    if !within_window(fresh.ts, now_ms()) {
         return Err(ApiError::BadRequest("stale"));
     }
     Ok((fresh.secret, opened.reply))
@@ -56,9 +56,24 @@ fn admit(app: &App) -> Result<(), ApiError> {
     app.relay_limit.check().map_err(|_| ApiError::RateLimited)
 }
 
+// Sealed fields are accepted within FRESHNESS_MS of server time, either side, for client clock skew.
+fn within_window(ts: u64, now: u64) -> bool {
+    now.abs_diff(ts) <= FRESHNESS_MS
+}
+
+// A Duck username or alias local part: 1 to 64 bytes of ASCII letters and digits, plus '-' for
+// aliases. Nothing that could change a DuckDuckGo URL survives.
+fn duck_local(s: &str, dash: bool) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || (dash && b == b'-'))
+}
+
 fn username(raw: &str) -> Result<&str, ApiError> {
-    let ok = !raw.is_empty() && raw.len() <= 64 && raw.bytes().all(|b| b.is_ascii_alphanumeric());
-    ok.then_some(raw).ok_or(ApiError::BadRequest("username"))
+    duck_local(raw, false)
+        .then_some(raw)
+        .ok_or(ApiError::BadRequest("username"))
 }
 
 #[derive(Deserialize)]
@@ -154,14 +169,45 @@ pub async fn status(
         .address
         .strip_suffix("@duck.com")
         .unwrap_or(&req.address);
-    let ok = !local.is_empty()
-        && local.len() <= 64
-        && local
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-');
-    if !ok {
+    if !duck_local(local, true) {
         return Err(ApiError::BadRequest("address"));
     }
     let active = app.ddg.status(&token, local).await?;
     Ok(Json(StatusBody { active }))
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    // The window is exactly |now - ts| <= FRESHNESS_MS for all u64 timestamps.
+    #[kani::proof]
+    fn window_is_symmetric_and_exact() {
+        let (ts, now): (u64, u64) = (kani::any(), kani::any());
+        let spec = (now as i128 - ts as i128).abs() <= FRESHNESS_MS as i128;
+        assert_eq!(within_window(ts, now), spec);
+    }
+
+    // Accepted names hold only URL-unreserved bytes, so they cannot alter a query string or path.
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn accepted_names_are_url_safe() {
+        let bytes: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 8);
+        let dash: bool = kani::any();
+        if let Ok(s) = std::str::from_utf8(&bytes[..len])
+            && duck_local(s, dash)
+        {
+            kani::cover!(dash && s.contains('-'), "an accepted alias with a dash");
+            assert!(!s.is_empty());
+            for b in s.bytes() {
+                assert!(b.is_ascii_alphanumeric() || (dash && b == b'-'));
+                assert!(!matches!(
+                    b,
+                    b'&' | b'=' | b'?' | b'#' | b'/' | b'%' | b'+' | b' ' | b'@'
+                ));
+            }
+        }
+    }
 }
