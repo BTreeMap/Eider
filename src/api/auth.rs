@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::header::SET_COOKIE;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderName, StatusCode};
 use axum::response::{AppendHeaders, IntoResponse};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -16,9 +16,7 @@ use webauthn_rs::prelude::{
 
 use super::{ApiError, FreshSession, Session, fresh_user};
 use crate::app::App;
-use crate::auth::{
-    Ceremony, Invite, LOGIN_TTL, REGISTER_TTL, SESSION_TTL, SessionClaims, session_cookie,
-};
+use crate::auth::{self, Asserted, REGISTER_TTL, session_cookie};
 use crate::db::credentials;
 
 const MAX_WRAPPED_LEN: usize = 512;
@@ -42,13 +40,7 @@ pub async fn register_start(
     Json(req): Json<RegisterStart>,
 ) -> Result<Json<RegisterOptions>, ApiError> {
     let user = match req.invite {
-        Some(invite) => {
-            app.keys
-                .invite
-                .accept::<Invite>(&invite)
-                .ok_or(ApiError::Unauthorized)?;
-            Uuid::new_v4()
-        }
+        Some(invite) => auth::new_user(&app.keys.invite, &invite).ok_or(ApiError::Unauthorized)?,
         None => fresh_user(&app, &headers)?,
     };
     let exclude: Vec<CredentialID> = credentials::active_passkeys(&app.db, user)
@@ -56,16 +48,13 @@ pub async fn register_start(
         .iter()
         .map(|p| p.cred_id().clone())
         .collect();
-    let name = format!("eider-{}", &user.simple().to_string()[..8]);
+    let name = format!("eider-{}", &user.uuid().simple().to_string()[..8]);
     let (mut options, state) = app
         .webauthn
-        .start_passkey_registration(user, &name, "Eider", Some(exclude))
+        .start_passkey_registration(user.uuid(), &name, "Eider", Some(exclude))
         .map_err(|e| ApiError::Internal(e.into()))?;
     options.public_key.timeout = Some(REGISTER_TTL.as_millis() as u32);
-    let ceremony = app
-        .keys
-        .ceremony
-        .issue(&Ceremony::Register { user, state }, REGISTER_TTL);
+    let ceremony = auth::start_registration(&app.keys.ceremony, user, state);
     Ok(Json(RegisterOptions { options, ceremony }))
 }
 
@@ -87,9 +76,8 @@ pub async fn register_finish(
     State(app): State<Arc<App>>,
     Json(req): Json<RegisterFinish>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let Some(Ceremony::Register { user, state }) = app.keys.ceremony.accept(&req.ceremony) else {
-        return Err(ApiError::BadRequest("ceremony"));
-    };
+    let (user, state) = auth::registration_state(&app.keys.ceremony, &req.ceremony)
+        .ok_or(ApiError::BadRequest("ceremony"))?;
     let label = req.label.trim();
     if label.is_empty() || label.chars().count() > MAX_LABEL_LEN {
         return Err(ApiError::BadRequest("label"));
@@ -97,21 +85,23 @@ pub async fn register_finish(
     if req.wrapped_dek.is_empty() || req.wrapped_dek.len() > MAX_WRAPPED_LEN {
         return Err(ApiError::BadRequest("wrapped_dek"));
     }
-    let passkey = app
-        .webauthn
-        .finish_passkey_registration(&req.credential, &state)
-        .map_err(|_| ApiError::BadRequest("passkey"))?;
+    let (asserted, passkey) =
+        auth::verify_registration(&app.webauthn, user, &state, &req.credential)
+            .ok_or(ApiError::BadRequest("passkey"))?;
     credentials::insert(
         &app.db,
         credentials::NewCredential {
-            user_id: user,
+            user: asserted.user(),
             passkey: &passkey,
             wrapped_dek: &req.wrapped_dek,
             label,
         },
     )
     .await?;
-    Ok((signed_in(&app, user), Json(Registered { user_id: user })))
+    let body = Registered {
+        user_id: asserted.user().uuid(),
+    };
+    Ok((signed_in(&app, &asserted), Json(body)))
 }
 
 #[derive(Serialize)]
@@ -125,10 +115,7 @@ pub async fn login_start(State(app): State<Arc<App>>) -> Result<Json<LoginOption
         .webauthn
         .start_discoverable_authentication()
         .map_err(|e| ApiError::Internal(e.into()))?;
-    let ceremony = app
-        .keys
-        .ceremony
-        .issue(&Ceremony::Login { state }, LOGIN_TTL);
+    let ceremony = auth::start_login(&app.keys.ceremony, state);
     Ok(Json(LoginOptions { options, ceremony }))
 }
 
@@ -151,9 +138,8 @@ pub async fn login_finish(
     State(app): State<Arc<App>>,
     Json(req): Json<LoginFinish>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let Some(Ceremony::Login { state }) = app.keys.ceremony.accept(&req.ceremony) else {
-        return Err(ApiError::BadRequest("ceremony"));
-    };
+    let state = auth::login_state(&app.keys.ceremony, &req.ceremony)
+        .ok_or(ApiError::BadRequest("ceremony"))?;
     let (user, cred_id) = app
         .webauthn
         .identify_discoverable_authentication(&req.credential)
@@ -164,14 +150,13 @@ pub async fn login_finish(
     let active = credentials::active(&app.db, user, cred_id)
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    app.webauthn
-        .finish_discoverable_authentication_v2(&req.credential, state, &active.passkey)
-        .map_err(|_| ApiError::Unauthorized)?;
+    let asserted = auth::verify_login(&app.webauthn, state, &req.credential, &active)
+        .ok_or(ApiError::Unauthorized)?;
     let body = LoggedIn {
-        user_id: user,
-        wrapped_dek: active.wrapped_dek,
+        user_id: asserted.user().uuid(),
+        wrapped_dek: active.into_wrapped_dek(),
     };
-    Ok((signed_in(&app, user), Json(body)))
+    Ok((signed_in(&app, &asserted), Json(body)))
 }
 
 pub async fn logout(State(app): State<Arc<App>>) -> impl IntoResponse {
@@ -203,10 +188,8 @@ pub async fn revoke(
     }
 }
 
-fn signed_in(app: &App, user: Uuid) -> AppendHeaders<[(axum::http::HeaderName, String); 1]> {
-    let token = app
-        .keys
-        .session
-        .issue(&SessionClaims::new(user), SESSION_TTL);
+// The only place a session cookie is set, and it needs a verified assertion.
+fn signed_in(app: &App, asserted: &Asserted) -> AppendHeaders<[(HeaderName, String); 1]> {
+    let token = auth::issue_session(&app.keys.session, asserted);
     AppendHeaders([(SET_COOKIE, session_cookie(Some(&token), app.secure_cookie))])
 }

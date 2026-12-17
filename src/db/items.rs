@@ -1,6 +1,7 @@
 use serde::Serialize;
 use sqlx::{FromRow, PgPool};
-use uuid::Uuid;
+
+use crate::auth::UserId;
 
 // Opaque to the server: the client finds each item's identity inside the ciphertext. seq orders
 // rows and stays server-side.
@@ -18,9 +19,9 @@ pub struct Page {
     pub total: Option<i64>,
 }
 
-pub async fn append(pool: &PgPool, user_id: Uuid, ciphertext: &[u8]) -> Result<(), sqlx::Error> {
+pub async fn append(pool: &PgPool, user: UserId, ciphertext: &[u8]) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO items (user_id, ciphertext) VALUES ($1, $2)")
-        .bind(user_id)
+        .bind(user.uuid())
         .bind(ciphertext)
         .execute(pool)
         .await?;
@@ -38,7 +39,7 @@ struct PageRow {
 // the left join keeps total when the page is empty.
 pub async fn page(
     pool: &PgPool,
-    user_id: Uuid,
+    user: UserId,
     after: i64,
     limit: i64,
 ) -> Result<Page, sqlx::Error> {
@@ -50,7 +51,7 @@ pub async fn page(
          LEFT JOIN (SELECT seq, ciphertext FROM items
                     WHERE user_id = $1 AND seq > $2 ORDER BY seq LIMIT $3) p ON true",
     )
-    .bind(user_id)
+    .bind(user.uuid())
     .bind(after)
     .bind(limit)
     .fetch_all(pool)

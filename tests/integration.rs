@@ -21,7 +21,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use eider::app::{App, relay_limiter};
-use eider::auth::{FRESH_TTL, Invite, SESSION_TTL, SessionClaims, webauthn};
+use eider::auth::{FRESH_TTL, Invite, UserId, session_for_tests, webauthn};
 use eider::ddg::Ddg;
 use eider::keys::Keys;
 use eider::token::now_ms;
@@ -75,25 +75,18 @@ impl Harness {
         Self { app, router }
     }
 
+    fn cookie(&self, user: Uuid, iat: u64) -> String {
+        let token = session_for_tests(&self.app.keys.session, user, iat);
+        format!("eider_session={token}")
+    }
+
     fn user(&self) -> (Uuid, String) {
         let id = Uuid::new_v4();
-        let cookie = format!(
-            "eider_session={}",
-            self.app
-                .keys
-                .session
-                .issue(&SessionClaims::new(id), SESSION_TTL)
-        );
-        (id, cookie)
+        (id, self.cookie(id, now_ms()))
     }
 
     fn stale_cookie(&self, user: Uuid) -> String {
-        let claims = SessionClaims {
-            user,
-            iat: now_ms() - FRESH_TTL.as_millis() as u64 - 1,
-        };
-        let token = self.app.keys.session.issue(&claims, SESSION_TTL);
-        format!("eider_session={token}")
+        self.cookie(user, now_ms() - FRESH_TTL.as_millis() as u64 - 1)
     }
 
     async fn call(
@@ -560,19 +553,27 @@ async fn last_passkey_cannot_be_revoked() {
     add_credential(&h, user, &b).await;
 
     assert!(matches!(
-        revoke(&h.app.db, other, &a).await.unwrap(),
+        revoke(&h.app.db, UserId::for_tests(other), &a)
+            .await
+            .unwrap(),
         Revoked::NotFound
     ));
     assert!(matches!(
-        revoke(&h.app.db, user, &a).await.unwrap(),
+        revoke(&h.app.db, UserId::for_tests(user), &a)
+            .await
+            .unwrap(),
         Revoked::Done
     ));
     assert!(matches!(
-        revoke(&h.app.db, user, &a).await.unwrap(),
+        revoke(&h.app.db, UserId::for_tests(user), &a)
+            .await
+            .unwrap(),
         Revoked::NotFound
     ));
     assert!(matches!(
-        revoke(&h.app.db, user, &b).await.unwrap(),
+        revoke(&h.app.db, UserId::for_tests(user), &b)
+            .await
+            .unwrap(),
         Revoked::LastActive
     ));
 }
@@ -586,7 +587,10 @@ async fn concurrent_revokes_keep_one_passkey() {
         let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
         add_credential(&h, user, &a).await;
         add_credential(&h, user, &b).await;
-        let (ra, rb) = tokio::join!(revoke(&h.app.db, user, &a), revoke(&h.app.db, user, &b));
+        let (ra, rb) = tokio::join!(
+            revoke(&h.app.db, UserId::for_tests(user), &a),
+            revoke(&h.app.db, UserId::for_tests(user), &b)
+        );
         let done = [ra.unwrap(), rb.unwrap()]
             .iter()
             .filter(|r| matches!(r, Revoked::Done))
