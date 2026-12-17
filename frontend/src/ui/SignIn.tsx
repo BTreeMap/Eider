@@ -16,11 +16,11 @@ export function SignIn({ onUnlock }: { onUnlock: (keys: Keys) => void }) {
     if (issued) {
         return (
             <Card className="grid gap-4">
-                <h2 className="text-lg font-semibold">Save your recovery code</h2>
-                <p className="text-sm text-stone-600 dark:text-stone-400">
+                <h2 className="text-lg font-medium tracking-tight">Save your recovery code</h2>
+                <p className="text-sm text-muted">
                     If you lose every passkey, this code is the only way back to your aliases. Eider shows it once.
                 </p>
-                <code className="rounded-lg bg-stone-100 p-3 font-mono text-sm break-all dark:bg-stone-800">{issued.code}</code>
+                <code className="rounded-lg border border-line bg-white/[0.03] p-3 font-mono text-sm break-all">{issued.code}</code>
                 <div className="flex flex-wrap gap-2">
                     <CopyButton text={issued.code} />
                     <Button onClick={() => onUnlock(issued.keys)}>I saved it</Button>
@@ -43,7 +43,7 @@ export function SignIn({ onUnlock }: { onUnlock: (keys: Keys) => void }) {
 
     return (
         <Card className="grid gap-4">
-            <h2 className="text-lg font-semibold">
+            <h2 className="text-lg font-medium tracking-tight">
                 {mode === "sign-in" ? "Unlock your aliases" : mode === "register" ? "Create an account" : "Recover access"}
             </h2>
             {mode === "register" && (

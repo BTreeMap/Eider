@@ -26,6 +26,7 @@ Set `EIDER_SKIP_FRONTEND_BUILD=1` for cargo runs that should not invoke npm. Int
 | `src/ddg.rs` | DuckDuckGo API client |
 | `frontend/src/lib/` | Pure core, tested with `node --test`: crypto, sealing, vault model |
 | `frontend/src/` | Runtime: API client, passkeys, relay, encrypted sync, screens |
+| `frontend/icon/mark.svg` | Single icon source; `frontend/scripts/icons.sh` regenerates `public/` icons |
 
 ## Invariants
 
@@ -43,6 +44,7 @@ Set `EIDER_SKIP_FRONTEND_BUILD=1` for cargo runs that should not invoke npm. Int
 - Comments are rare: only what the code cannot say, a few words. No doc comments that restate names.
 - Keep files small and single-purpose. Every line is maintenance; prefer deleting to adding.
 - Dependencies at latest stable; official actions pinned to `v{major}`.
+- UI follows a dark-first system: black canvas, white primary actions, translucent gray surfaces; accent colors (`danger`, `pending`, `success`, `info` in `index.css`) mark state only. Sentence case everywhere.
 
 ## Commits
 
