@@ -49,7 +49,7 @@ function AliasRow({ vault, alias, account }: { vault: Vault; alias: Entry<Alias>
     const check = () =>
         run(async () => {
             if (!account) throw new Error("The account for this alias is missing.");
-            await vault.save(alias.id, { ...a, active: await ddg.status(account.token, a.address), checked: Date.now() });
+            await vault.save(alias.id, { ...a, active: await ddg.status(account.token, a.address) });
         });
     const [status, tone] =
         a.active === null ? ["Not owned by this account", "text-danger"] : a.active ? ["Active", "text-success"] : ["Deactivated", "text-pending"];

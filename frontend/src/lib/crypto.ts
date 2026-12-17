@@ -17,7 +17,7 @@ export function random(n: number): Bytes {
 }
 
 async function hkdf(ikm: BufferSource, info: string): Promise<CryptoKey> {
-    const base = await subtle.importKey("raw", ikm, "HKDF", false, ["deriveKey", "deriveBits"]);
+    const base = await subtle.importKey("raw", ikm, "HKDF", false, ["deriveKey"]);
     return subtle.deriveKey(
         { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: te.encode(info) },
         base,
@@ -94,7 +94,7 @@ export function parseRecoveryCode(code: string): { userId: string; secret: Bytes
 }
 
 export async function recoveryKeys(secret: Bytes): Promise<{ wrap: CryptoKey; auth: Bytes }> {
-    const base = await subtle.importKey("raw", secret, "HKDF", false, ["deriveKey", "deriveBits"]);
+    const base = await subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]);
     const auth = await subtle.deriveBits(
         { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: te.encode("eider recovery auth v1") },
         base,

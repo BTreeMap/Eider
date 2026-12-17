@@ -105,7 +105,6 @@ const alias = (over: Partial<Alias> = {}): Alias => ({
     label: "",
     notes: "",
     active: null,
-    checked: null,
     ...over,
 });
 

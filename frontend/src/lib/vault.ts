@@ -15,7 +15,6 @@ export interface Alias {
     label: string;
     notes: string;
     active: boolean | null;
-    checked: number | null;
 }
 
 export type Body = Account | Alias;

@@ -35,7 +35,6 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
                 label: label.trim(),
                 notes: "",
                 active: true,
-                checked: Date.now(),
             });
             setMade(address);
             setLabel("");
