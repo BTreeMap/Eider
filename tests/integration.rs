@@ -573,3 +573,21 @@ async fn html_revalidates_by_etag() {
         StatusCode::OK
     );
 }
+
+#[tokio::test]
+async fn items_full_page_is_last() {
+    let h = Harness::new().await;
+    let (user, cookie) = h.user().await;
+    sqlx::query(
+        "INSERT INTO items (user_id, item_id, version, ciphertext)
+         SELECT $1, gen_random_uuid(), 1, '\\x01' FROM generate_series(1, 200)",
+    )
+    .bind(user)
+    .execute(&h.app.db)
+    .await
+    .unwrap();
+    let (_, page) = h.call("GET", "/api/v1/items", Some(&cookie), None).await;
+    assert_eq!(page["items"].as_array().unwrap().len(), 200);
+    assert_eq!(page["has_more"], json!(false));
+    assert_eq!(page["total"], json!(200));
+}
