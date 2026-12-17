@@ -306,6 +306,7 @@ async fn auth_boundaries() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert!(body["options"]["publicKey"]["challenge"].is_string());
+    assert_eq!(body["options"]["publicKey"]["timeout"], json!(120_000));
     assert!(body["ceremony"].is_string());
 
     let (s, body) = h

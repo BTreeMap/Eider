@@ -34,7 +34,7 @@ pub struct Invite;
 pub fn webauthn(rp_id: &str, origin: &Url) -> Result<Webauthn> {
     Ok(WebauthnBuilder::new(rp_id, origin)?
         .rp_name("Eider")
-        .timeout(REGISTER_TTL)
+        .timeout(LOGIN_TTL)
         .build()?)
 }
 

@@ -87,10 +87,11 @@ async fn registration(app: &App, user: Uuid, fresh: bool) -> Result<RegisterOpti
         credentials::active_ids(&app.db, user).await?
     };
     let name = format!("eider-{}", &user.simple().to_string()[..8]);
-    let (options, state) = app
+    let (mut options, state) = app
         .webauthn
         .start_passkey_registration(user, &name, "Eider", Some(exclude))
         .map_err(|e| ApiError::Internal(e.into()))?;
+    options.public_key.timeout = Some(REGISTER_TTL.as_millis() as u32);
     let ceremony = app
         .keys
         .ceremony
