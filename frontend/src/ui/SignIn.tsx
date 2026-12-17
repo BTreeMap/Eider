@@ -2,7 +2,8 @@ import { useState } from "react";
 import { KeyRound } from "lucide-react";
 import * as session from "../session.ts";
 import type { Keys } from "../vault.ts";
-import { Button, Card, CopyButton, Field, Notice, useAction } from "./kit.tsx";
+import { Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
+import { useAction } from "./useAction.ts";
 
 type Mode = "sign-in" | "register" | "recover";
 

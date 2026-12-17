@@ -3,7 +3,8 @@ import { RefreshCw } from "lucide-react";
 import { ddg } from "../relay.ts";
 import { matches, type Account, type Alias, type Entry } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
-import { Button, Card, CopyButton, Notice, useAction } from "./kit.tsx";
+import { Button, Card, CopyButton, Notice } from "./kit.tsx";
+import { useAction } from "./useAction.ts";
 
 const STEP = 100;
 

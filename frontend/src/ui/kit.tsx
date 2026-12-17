@@ -1,6 +1,5 @@
 import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
-import { explain } from "../api.ts";
 
 type Tone = "primary" | "quiet";
 
@@ -66,22 +65,4 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
             <span>{copied ? "Copied" : label}</span>
         </Button>
     );
-}
-
-// Runs an async action, exposing busy and error state.
-export function useAction() {
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const run = async (fn: () => Promise<void>) => {
-        setBusy(true);
-        setError(null);
-        try {
-            await fn();
-        } catch (e) {
-            setError(explain(e));
-        } finally {
-            setBusy(false);
-        }
-    };
-    return { busy, error, run };
 }

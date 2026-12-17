@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../api.ts";
 import * as session from "../session.ts";
 import type { Vault } from "../vault.ts";
-import { Button, Card, Notice, useAction } from "./kit.tsx";
+import { Button, Card, Notice } from "./kit.tsx";
+import { useAction } from "./useAction.ts";
 
 interface Credential {
     id: string;

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { ddg } from "../relay.ts";
 import type { Account, Entry } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
-import { Button, Card, Field, Notice, useAction } from "./kit.tsx";
+import { Button, Card, Field, Notice } from "./kit.tsx";
+import { useAction } from "./useAction.ts";
 
 type Step = { kind: "closed" } | { kind: "username" } | { kind: "otp"; username: string } | { kind: "token" };
 

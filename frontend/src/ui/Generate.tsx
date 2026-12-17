@@ -3,7 +3,8 @@ import { Sparkles } from "lucide-react";
 import { ddg } from "../relay.ts";
 import { duckAddress } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
-import { Button, Card, CopyButton, Field, Notice, useAction } from "./kit.tsx";
+import { Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
+import { useAction } from "./useAction.ts";
 
 export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Snapshot; onAddAccount: () => void }) {
     const accounts = snap.accounts.filter((a) => !a.body.archived);
