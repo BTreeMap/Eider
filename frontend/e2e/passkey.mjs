@@ -87,6 +87,22 @@ await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("second passkey unlocks the same vault");
 
+// Giving up on a confirmation (here: never answering, so the prompt times out) must leave the
+// session and the unlocked vault as they were.
+await reauthOnce("**/api/v1/credentials/*/revoke");
+await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: false });
+await page.getByRole("button", { name: "Settings" }).click();
+page.once("dialog", (d) => d.accept());
+await page.getByRole("button", { name: "Revoke" }).first().click();
+await page.getByRole("alert").waitFor({ timeout: 45000 });
+if (confirms !== 1) throw new Error("a cancelled confirmation must not complete");
+const status = await page.evaluate(async () => (await fetch("/api/v1/credentials")).status);
+if (status !== 200) throw new Error(`session lost after cancelling: ${status}`);
+await page.getByRole("button", { name: "Accounts" }).click();
+await page.getByText("alice@duck.com").waitFor();
+await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: true });
+step("cancelled confirmation keeps the session and the unlocked vault");
+
 await reauthOnce("**/api/v1/credentials/*/revoke");
 page.once("dialog", (d) => d.accept());
 await page.getByRole("button", { name: "Settings" }).click();

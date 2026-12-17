@@ -712,3 +712,37 @@ async fn confirm_requires_session_and_passkey() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], json!("ceremony"));
 }
+
+#[tokio::test]
+async fn failed_elevation_keeps_the_session() {
+    let h = Harness::new().await;
+    let (user, _) = h.user();
+    let stale = h.stale_cookie(user);
+    let (_, login) = h
+        .call("POST", "/api/v1/login/start", None, Some(json!({})))
+        .await;
+    let attempts = [
+        ("/api/v1/register/start", json!({})),
+        ("/api/v1/credentials/AAAA/revoke", json!({})),
+        ("/api/v1/confirm/start", json!({})),
+        (
+            "/api/v1/confirm/finish",
+            json!({"ceremony": login["ceremony"], "credential": {}}),
+        ),
+    ];
+    for (uri, body) in attempts {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::COOKIE, &stale)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let res = h.router.clone().oneshot(req).await.unwrap();
+        assert!(!res.status().is_success(), "{uri}");
+        assert!(res.headers().get(header::SET_COOKIE).is_none(), "{uri}");
+    }
+    let (s, _) = h.call("GET", "/api/v1/items", Some(&stale), None).await;
+    assert_eq!(s, StatusCode::OK);
+}
