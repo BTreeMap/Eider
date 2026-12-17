@@ -73,4 +73,6 @@ export async function addPasskey(keys: Keys): Promise<void> {
 export const revokePasskey = (keys: Keys, id: string) =>
     fresh(keys.userId, () => api<void>("POST", `/credentials/${id}/revoke`));
 
+export const renamePasskey = (id: string, label: string) => api<void>("POST", `/credentials/${id}/rename`, { label });
+
 export const signOut = () => api<void>("POST", "/logout");

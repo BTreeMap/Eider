@@ -106,6 +106,14 @@ if (confirms !== 1) throw new Error(`expected one confirmation, saw ${confirms}`
 step("second passkey added after confirming with the first");
 await page.unrouteAll();
 
+// A label changes nothing about access, so renaming needs no confirmation.
+const passkeyLabel = page.getByLabel(/^Label for passkey/).first();
+await passkeyLabel.fill("  Laptop ");
+await passkeyLabel.blur();
+await page.getByLabel("Label for passkey Laptop").waitFor({ timeout: 15000 });
+if (confirms !== 1) throw new Error("renaming a passkey asked for confirmation");
+step("passkey renamed with the ordinary session");
+
 await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first.authenticatorId });
 await page.getByRole("button", { name: "Lock" }).click();
 await page.getByRole("button", { name: "Unlock with passkey" }).click();

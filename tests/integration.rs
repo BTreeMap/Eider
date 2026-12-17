@@ -706,3 +706,63 @@ async fn failed_elevation_keeps_the_session() {
     let (s, _) = h.call("GET", "/api/v1/items", Some(&stale), None).await;
     assert_eq!(s, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn passkeys_rename_with_an_ordinary_session() {
+    let h = Harness::new().await;
+    let (user, _) = h.user();
+    let (_, other) = h.user();
+    let stale = h.stale_cookie(user);
+    let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
+    add_credential(&h, user, &a).await;
+    add_credential(&h, user, &b).await;
+    let rename = |id: &[u8]| format!("/api/v1/credentials/{}/rename", URL_SAFE_NO_PAD.encode(id));
+    let label = |l: &str| Some(json!({ "label": l }));
+
+    let (s, _) = h
+        .call("POST", &rename(&a), Some(&stale), label("  Laptop  "))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, list) = h
+        .call("GET", "/api/v1/credentials", Some(&stale), None)
+        .await;
+    let labels: Vec<&Value> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["label"])
+        .collect();
+    assert!(
+        labels.contains(&&json!("Laptop")),
+        "label is trimmed and saved: {labels:?}"
+    );
+
+    for bad in ["", "   ", &"x".repeat(65)] {
+        let (s, body) = h.call("POST", &rename(&a), Some(&stale), label(bad)).await;
+        assert_eq!(
+            (s, &body["error"]),
+            (StatusCode::BAD_REQUEST, &json!("label"))
+        );
+    }
+    assert_eq!(
+        h.call("POST", &rename(&a), None, label("x")).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        h.call("POST", &rename(&a), Some(&other), label("x"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    eider::db::credentials::revoke(&h.app.db, UserId::for_tests(user), &b)
+        .await
+        .unwrap();
+    assert_eq!(
+        h.call("POST", &rename(&b), Some(&stale), label("x"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND,
+        "a revoked passkey keeps its label"
+    );
+}

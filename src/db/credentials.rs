@@ -98,6 +98,24 @@ pub async fn list(pool: &PgPool, user: UserId) -> Result<Vec<Listed>, sqlx::Erro
     .await
 }
 
+// Only an active passkey is renamed; the row lock this takes leaves the revoke CTE's active set unchanged.
+pub async fn rename(
+    pool: &PgPool,
+    user: UserId,
+    id: &[u8],
+    label: &str,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE credentials SET label = $3 WHERE id = $2 AND user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user.uuid())
+    .bind(id)
+    .bind(label)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 pub enum Revoked {
     Done,
     NotFound,

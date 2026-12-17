@@ -13,7 +13,9 @@
    Registrations insert new active rows at any time without locks; rows
    inserted after a snapshot are not part of it. Credential ids are random, so
    new rows land anywhere in id order. A statement that fails or is cancelled
-   changes nothing, so it needs no action of its own.
+   changes nothing, so it needs no action of its own. A rename updates one
+   active row's label under the same row lock: it never changes the active set
+   and holds one lock at a time, so it can delay a revoke but not deadlock it.
 
    UseLocks = FALSE models the same statement without FOR NO KEY UPDATE. *)
 EXTENDS Naturals, Sequences, FiniteSets

@@ -77,10 +77,7 @@ pub async fn register_finish(
 ) -> Result<impl IntoResponse, ApiError> {
     let (user, state) = auth::registration_state(&app.keys.ceremony, &req.ceremony)
         .ok_or(ApiError::BadRequest("ceremony"))?;
-    let label = req.label.trim();
-    if label.is_empty() || label.chars().count() > MAX_LABEL_LEN {
-        return Err(ApiError::BadRequest("label"));
-    }
+    let label = label(&req.label)?;
     if req.wrapped_dek.is_empty() || req.wrapped_dek.len() > MAX_WRAPPED_LEN {
         return Err(ApiError::BadRequest("wrapped_dek"));
     }
@@ -177,14 +174,45 @@ pub async fn revoke(
     FreshSession(user): FreshSession,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let id = URL_SAFE_NO_PAD
-        .decode(id)
-        .map_err(|_| ApiError::BadRequest("credential"))?;
-    match credentials::revoke(&app.db, user, &id).await? {
+    match credentials::revoke(&app.db, user, &credential_id(&id)?).await? {
         credentials::Revoked::Done => Ok(StatusCode::NO_CONTENT),
         credentials::Revoked::NotFound => Err(ApiError::NotFound),
         credentials::Revoked::LastActive => Err(ApiError::BadRequest("last_passkey")),
     }
+}
+
+#[derive(Deserialize)]
+pub struct Rename {
+    label: String,
+}
+
+// A label changes nothing about access, so an ordinary session suffices.
+pub async fn rename(
+    State(app): State<Arc<App>>,
+    Session(user): Session,
+    Path(id): Path<String>,
+    Json(req): Json<Rename>,
+) -> Result<StatusCode, ApiError> {
+    let label = label(&req.label)?;
+    if credentials::rename(&app.db, user, &credential_id(&id)?, label).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::NotFound)
+    }
+}
+
+fn credential_id(id: &str) -> Result<Vec<u8>, ApiError> {
+    URL_SAFE_NO_PAD
+        .decode(id)
+        .map_err(|_| ApiError::BadRequest("credential"))
+}
+
+fn label(raw: &str) -> Result<&str, ApiError> {
+    let label = raw.trim();
+    if label.is_empty() || label.chars().count() > MAX_LABEL_LEN {
+        return Err(ApiError::BadRequest("label"));
+    }
+    Ok(label)
 }
 
 // The only place a session cookie is set, and it needs a verified assertion.

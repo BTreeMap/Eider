@@ -29,6 +29,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/logout", post(auth::logout))
         .route("/credentials", get(auth::credentials))
         .route("/credentials/{id}/revoke", post(auth::revoke))
+        .route("/credentials/{id}/rename", post(auth::rename))
         .route("/items", get(vault::page).post(vault::put))
         .route("/seal-key", get(relay::seal_key))
         .route("/ddg/loginlink", post(relay::login_link))

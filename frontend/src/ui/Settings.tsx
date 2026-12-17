@@ -5,6 +5,8 @@ import type { Vault } from "../vault.ts";
 import { Button, Card, Notice } from "./kit.tsx";
 import { useAction } from "./useAction.ts";
 
+const MAX_LABEL = 64; // MAX_LABEL_LEN in src/api/auth.rs
+
 interface Credential {
     id: string;
     label: string;
@@ -36,9 +38,27 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                 <ul className="divide-y divide-line">
                     {creds?.map((c) => (
                         <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                            <span>
-                                <span className="block">{c.label}</span>
-                                <span className="block text-sm text-muted">
+                            <span className="grid">
+                                {c.revoked_ms === null ? (
+                                    <input
+                                        aria-label={`Label for passkey ${c.label}`}
+                                        defaultValue={c.label}
+                                        maxLength={MAX_LABEL}
+                                        onBlur={(e) => {
+                                            const label = e.target.value.trim();
+                                            if (!label) e.target.value = c.label;
+                                            else if (label !== c.label)
+                                                void run(async () => {
+                                                    await session.renamePasskey(c.id, label);
+                                                    refresh();
+                                                });
+                                        }}
+                                        className="rounded-md bg-transparent px-1 outline-none focus:bg-white/5"
+                                    />
+                                ) : (
+                                    <span className="px-1">{c.label}</span>
+                                )}
+                                <span className="block px-1 text-sm text-muted">
                                     Added {new Date(c.created_ms).toLocaleDateString()}
                                     {c.revoked_ms !== null && ` · revoked ${new Date(c.revoked_ms).toLocaleDateString()}`}
                                 </span>
