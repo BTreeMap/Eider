@@ -551,10 +551,10 @@ async fn relay_rejects_bad_envelopes() {
 }
 
 #[tokio::test]
-async fn unhashed_assets_revalidate() {
+async fn html_revalidates_by_etag() {
     let h = Harness::new().await;
     let get = |etag: Option<&str>| {
-        let mut req = Request::builder().uri("/favicon.svg");
+        let mut req = Request::builder().uri("/index.html");
         if let Some(e) = etag {
             req = req.header(header::IF_NONE_MATCH, e);
         }
@@ -562,7 +562,7 @@ async fn unhashed_assets_revalidate() {
     };
     let res = get(None).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(res.headers()[header::CACHE_CONTROL], "no-cache");
+    assert!(res.headers().get(header::CACHE_CONTROL).is_none());
     let etag = res.headers()[header::ETAG].to_str().unwrap().to_owned();
     assert_eq!(
         get(Some(&etag)).await.unwrap().status(),
