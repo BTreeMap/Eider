@@ -31,7 +31,8 @@ Set `EIDER_SKIP_FRONTEND_BUILD=1` for cargo runs that should not invoke npm. Int
 ## Invariants
 
 - The server never sees plaintext vault data, PRF output, KEKs or DEKs. Passkey JSON sent to the server is built field by field.
-- Items are append-only. No UPDATE, DELETE or TRUNCATE on `items`; no DELETE or TRUNCATE on `users` or `credentials`. Triggers enforce it; schema changes must keep data and stay idempotent.
+- Items are append-only. No UPDATE, DELETE or TRUNCATE on `items`; no DELETE or TRUNCATE on `users` or `credentials`. Triggers enforce it.
+- No deployment exists yet. Change the schema and API to what is right, with no migrations or backward compatibility, until the owner says a deployment exists.
 - No alias deactivation in the UI. If it is ever added, it is a flag on a permanent record.
 - No per-session or per-request server state. Ceremonies, cursors, sessions, step-up confirmations and invites are signed tokens.
 - Adding or revoking a passkey requires a step-up token from a fresh assertion by one of the user's passkeys, never the session cookie alone. One active passkey always remains.
