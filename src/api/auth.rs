@@ -16,7 +16,7 @@ use webauthn_rs::prelude::{
 
 use super::{ApiError, FreshSession, Session, fresh_user};
 use crate::app::App;
-use crate::auth::{self, Asserted, REGISTER_TTL, session_cookie};
+use crate::auth::{self, Asserted, session_cookie};
 use crate::db::credentials;
 
 const MAX_WRAPPED_LEN: usize = 512;
@@ -49,11 +49,10 @@ pub async fn register_start(
         .map(|p| p.cred_id().clone())
         .collect();
     let name = format!("eider-{}", &user.uuid().simple().to_string()[..8]);
-    let (mut options, state) = app
+    let (options, state) = app
         .webauthn
         .start_passkey_registration(user.uuid(), &name, "Eider", Some(exclude))
         .map_err(|e| ApiError::Internal(e.into()))?;
-    options.public_key.timeout = Some(REGISTER_TTL.as_millis() as u32);
     let ceremony = auth::start_registration(&app.keys.ceremony, user, state);
     Ok(Json(RegisterOptions { options, ceremony }))
 }

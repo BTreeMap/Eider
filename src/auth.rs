@@ -14,8 +14,8 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 use crate::db::credentials::Active;
 use crate::token::{MacKey, now_ms};
 
-pub const LOGIN_TTL: Duration = Duration::from_secs(30);
-pub const REGISTER_TTL: Duration = Duration::from_secs(120);
+// One passkey prompt, login or registration: the browser's timeout and the ceremony token's lifetime.
+pub const CEREMONY_TTL: Duration = Duration::from_secs(30);
 pub const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 const FRESH_MS: u64 = 120_000;
 pub const FRESH_TTL: Duration = Duration::from_millis(FRESH_MS);
@@ -89,7 +89,7 @@ pub const fn fresh_at(iat: u64, now: u64) -> bool {
 pub fn webauthn(rp_id: &str, origin: &Url) -> Result<Webauthn> {
     Ok(WebauthnBuilder::new(rp_id, origin)?
         .rp_name("Eider")
-        .timeout(LOGIN_TTL)
+        .timeout(CEREMONY_TTL)
         .build()?)
 }
 
@@ -100,12 +100,12 @@ pub fn new_user(invites: &MacKey, invite: &str) -> Option<UserId> {
 }
 
 pub fn start_login(ceremonies: &MacKey, state: DiscoverableAuthentication) -> String {
-    ceremonies.issue(&Ceremony::Login { state }, LOGIN_TTL)
+    ceremonies.issue(&Ceremony::Login { state }, CEREMONY_TTL)
 }
 
 pub fn start_registration(ceremonies: &MacKey, user: UserId, state: PasskeyRegistration) -> String {
     let user = user.0;
-    ceremonies.issue(&Ceremony::Register { user, state }, REGISTER_TTL)
+    ceremonies.issue(&Ceremony::Register { user, state }, CEREMONY_TTL)
 }
 
 pub fn login_state(ceremonies: &MacKey, token: &str) -> Option<DiscoverableAuthentication> {

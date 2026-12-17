@@ -7,7 +7,7 @@
 
    Assumed: Alice's connection to the server is private, so the attacker never
    sees her assertions or her cookie. This covers neither a replay of
-   login/finish within LOGIN_TTL nor a stolen session cookie; a cookie younger
+   login/finish within CEREMONY_TTL nor a stolen session cookie; a cookie younger
    than FRESH_TTL is enough to add a passkey (see verify/README.md).
 
    Tokens are modeled as in src/auth.rs: ceremony state and sessions are MACed
