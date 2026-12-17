@@ -675,45 +675,6 @@ async fn passkey_changes_need_fresh_session() {
 }
 
 #[tokio::test]
-async fn confirm_requires_session_and_passkey() {
-    let h = Harness::new().await;
-    let (_, cookie) = h.user();
-    assert_eq!(
-        h.call("POST", "/api/v1/confirm/start", None, Some(json!({})))
-            .await
-            .0,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        h.call(
-            "POST",
-            "/api/v1/confirm/start",
-            Some(&cookie),
-            Some(json!({}))
-        )
-        .await
-        .0,
-        StatusCode::UNAUTHORIZED
-    );
-    let (_, login) = h
-        .call("POST", "/api/v1/login/start", None, Some(json!({})))
-        .await;
-    let (s, body) = h
-        .call(
-            "POST",
-            "/api/v1/confirm/finish",
-            None,
-            Some(json!({"ceremony": login["ceremony"], "credential": {
-                "id": "AA", "rawId": "AA", "type": "public-key", "extensions": {},
-                "response": {"authenticatorData": "AA", "clientDataJSON": "AA", "signature": "AA", "userHandle": null}
-            }})),
-        )
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-    assert_eq!(body["error"], json!("ceremony"));
-}
-
-#[tokio::test]
 async fn failed_elevation_keeps_the_session() {
     let h = Harness::new().await;
     let (user, _) = h.user();
@@ -721,16 +682,24 @@ async fn failed_elevation_keeps_the_session() {
     let (_, login) = h
         .call("POST", "/api/v1/login/start", None, Some(json!({})))
         .await;
+    // Unverified until the signature check; the user handle names someone else.
+    let other_account = json!({
+        "id": "AA", "rawId": "AA", "type": "public-key", "extensions": {},
+        "response": {
+            "authenticatorData": "AA", "clientDataJSON": "AA", "signature": "AA",
+            "userHandle": URL_SAFE_NO_PAD.encode(Uuid::new_v4().as_bytes()),
+        },
+    });
     let attempts = [
-        ("/api/v1/register/start", json!({})),
-        ("/api/v1/credentials/AAAA/revoke", json!({})),
-        ("/api/v1/confirm/start", json!({})),
+        ("/api/v1/register/start", json!({}), "reauth"),
+        ("/api/v1/credentials/AAAA/revoke", json!({}), "reauth"),
         (
-            "/api/v1/confirm/finish",
-            json!({"ceremony": login["ceremony"], "credential": {}}),
+            "/api/v1/login/finish",
+            json!({"ceremony": login["ceremony"], "credential": other_account, "user_id": user}),
+            "wrong_account",
         ),
     ];
-    for (uri, body) in attempts {
+    for (uri, body, error) in attempts {
         let req = Request::builder()
             .method("POST")
             .uri(uri)
@@ -740,8 +709,10 @@ async fn failed_elevation_keeps_the_session() {
             .body(Body::from(body.to_string()))
             .unwrap();
         let res = h.router.clone().oneshot(req).await.unwrap();
-        assert!(!res.status().is_success(), "{uri}");
         assert!(res.headers().get(header::SET_COOKIE).is_none(), "{uri}");
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"], json!(error), "{uri}");
     }
     let (s, _) = h.call("GET", "/api/v1/items", Some(&stale), None).await;
     assert_eq!(s, StatusCode::OK);

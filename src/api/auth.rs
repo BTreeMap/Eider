@@ -136,13 +136,13 @@ pub async fn login_start(State(app): State<Arc<App>>) -> Result<Json<LoginOption
 pub struct LoginFinish {
     ceremony: String,
     credential: PublicKeyCredential,
+    // Set when re-checking a signed-in user: another account's passkey is refused, keeping the session.
+    user_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
 pub struct LoggedIn {
     user_id: Uuid,
-    #[serde(with = "crate::b64")]
-    credential_id: Vec<u8>,
     #[serde(with = "crate::b64")]
     wrapped_dek: Vec<u8>,
 }
@@ -158,6 +158,9 @@ pub async fn login_finish(
         .webauthn
         .identify_discoverable_authentication(&req.credential)
         .map_err(|_| ApiError::Unauthorized)?;
+    if req.user_id.is_some_and(|expected| expected != user) {
+        return Err(ApiError::BadRequest("wrong_account"));
+    }
     let active = credentials::active(&app.db, user, cred_id)
         .await?
         .ok_or(ApiError::Unauthorized)?;
@@ -166,46 +169,9 @@ pub async fn login_finish(
         .map_err(|_| ApiError::Unauthorized)?;
     let body = LoggedIn {
         user_id: user,
-        credential_id: cred_id.to_vec(),
         wrapped_dek: active.wrapped_dek,
     };
     Ok((signed_in(&app, user), Json(body)))
-}
-
-pub async fn confirm_start(
-    State(app): State<Arc<App>>,
-    Session(user): Session,
-) -> Result<Json<LoginOptions>, ApiError> {
-    let passkeys = credentials::active_passkeys(&app.db, user).await?;
-    if passkeys.is_empty() {
-        return Err(ApiError::Unauthorized);
-    }
-    let (options, state) = app
-        .webauthn
-        .start_passkey_authentication(&passkeys)
-        .map_err(|e| ApiError::Internal(e.into()))?;
-    let ceremony = app
-        .keys
-        .ceremony
-        .issue(&Ceremony::Confirm { user, state }, LOGIN_TTL);
-    Ok(Json(LoginOptions { options, ceremony }))
-}
-
-pub async fn confirm_finish(
-    State(app): State<Arc<App>>,
-    Json(req): Json<LoginFinish>,
-) -> Result<impl IntoResponse, ApiError> {
-    let Some(Ceremony::Confirm { user, state }) = app.keys.ceremony.accept(&req.ceremony) else {
-        return Err(ApiError::BadRequest("ceremony"));
-    };
-    let result = app
-        .webauthn
-        .finish_passkey_authentication(&req.credential, &state)
-        .map_err(|_| ApiError::Unauthorized)?;
-    credentials::active(&app.db, user, result.cred_id())
-        .await?
-        .ok_or(ApiError::Unauthorized)?;
-    Ok((signed_in(&app, user), StatusCode::NO_CONTENT))
 }
 
 pub async fn logout(State(app): State<Arc<App>>) -> impl IntoResponse {

@@ -58,9 +58,9 @@ await page.getByText("alice@duck.com").waitFor();
 step("fresh page load signs in and syncs");
 
 // The session is still fresh from sign-in, so answer the first passkey change with reauth,
-// as the server would after two minutes, to drive the confirmation path.
+// as the server would after two minutes, to drive the confirmation path (a sign-in bound to this user).
 let confirms = 0;
-page.on("requestfinished", (r) => r.url().endsWith("/api/v1/confirm/finish") && confirms++);
+page.on("requestfinished", (r) => r.url().endsWith("/api/v1/login/finish") && r.postData()?.includes('"user_id"') && confirms++);
 const reauthOnce = (pattern) =>
     page.route(pattern, (route) => route.fulfill({ status: 401, json: { error: "reauth" } }), { times: 1 });
 
@@ -68,7 +68,7 @@ const reauthOnce = (pattern) =>
 // so the second key starts responding only once the first has confirmed.
 const second = await authenticator({ transport: "usb", automaticPresenceSimulation: false });
 await reauthOnce("**/api/v1/register/start");
-await page.route("**/api/v1/confirm/finish", async (route) => {
+await page.route("**/api/v1/login/finish", async (route) => {
     await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: true });
     await route.continue();
 });

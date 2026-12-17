@@ -16,13 +16,20 @@ function deviceLabel(): string {
     return `${os} passkey`;
 }
 
-export async function signIn(): Promise<Keys> {
+// With userId set, the server refuses another account's passkey and leaves the session alone.
+async function login(userId?: string) {
     const start = await api<Options>("POST", "/login/start", {});
     const { credential, prf } = await passkey.get(start.options);
     const done = await api<{ user_id: string; wrapped_dek: string }>("POST", "/login/finish", {
         ceremony: start.ceremony,
         credential,
+        user_id: userId,
     });
+    return { done, prf };
+}
+
+export async function signIn(): Promise<Keys> {
+    const { done, prf } = await login();
     const kek = await kekFromPrf(prf);
     const wrappedDek = decode(done.wrapped_dek);
     return { userId: done.user_id, kek, wrappedDek, dek: await unwrapDek(wrappedDek, kek) };
@@ -46,29 +53,24 @@ export async function register(invite: string): Promise<Keys> {
     return enroll(start, await newDek());
 }
 
-// Passkey changes need a session issued in the last two minutes; a confirmation reissues it.
-async function confirm(): Promise<void> {
-    const start = await api<Options>("POST", "/confirm/start", {});
-    const { credential } = await passkey.get(start.options);
-    await api<void>("POST", "/confirm/finish", { ceremony: start.ceremony, credential });
-}
-
-async function fresh<T>(op: () => Promise<T>): Promise<T> {
+// Passkey changes need a session issued in the last two minutes; signing in again reissues it.
+async function fresh<T>(userId: string, op: () => Promise<T>): Promise<T> {
     try {
         return await op();
     } catch (e) {
         if (!(e instanceof ApiError && e.code === "reauth")) throw e;
-        await confirm();
+        await login(userId);
         return op();
     }
 }
 
 export async function addPasskey(keys: Keys): Promise<void> {
     const dek = await unwrapDek(keys.wrappedDek, keys.kek, true);
-    const start = await fresh(() => api<Options>("POST", "/register/start", {}));
+    const start = await fresh(keys.userId, () => api<Options>("POST", "/register/start", {}));
     await enroll(start, dek);
 }
 
-export const revokePasskey = (id: string) => fresh(() => api<void>("POST", `/credentials/${id}/revoke`));
+export const revokePasskey = (keys: Keys, id: string) =>
+    fresh(keys.userId, () => api<void>("POST", `/credentials/${id}/revoke`));
 
 export const signOut = () => api<void>("POST", "/logout");

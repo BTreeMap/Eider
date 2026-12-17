@@ -35,6 +35,7 @@ export function explain(e: unknown): string {
             ceremony: "The passkey prompt took too long. Try again.",
             stale: "Your device clock is off by more than five minutes.",
             conflict: "Another device changed this at the same time. Try again.",
+            wrong_account: "That passkey belongs to a different Eider account.",
             last_passkey: "Keep at least one passkey. Add another before revoking this one.",
         };
         return known[e.code] ?? `Request failed (${e.code}).`;

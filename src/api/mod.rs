@@ -25,8 +25,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/register/finish", post(auth::register_finish))
         .route("/login/start", post(auth::login_start))
         .route("/login/finish", post(auth::login_finish))
-        .route("/confirm/start", post(auth::confirm_start))
-        .route("/confirm/finish", post(auth::confirm_finish))
         .route("/logout", post(auth::logout))
         .route("/credentials", get(auth::credentials))
         .route("/credentials/{id}/revoke", post(auth::revoke))

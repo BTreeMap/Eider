@@ -65,7 +65,7 @@ Invites expire after 24 hours by default (`eider invite --hours N`) and can be u
 | Live compromise of the server | Tokens in relay calls made during the compromise, and the ability to serve altered JavaScript |
 | Leak of `EIDER_SERVER_SECRET` | Recorded relay traffic can be decrypted and sessions forged; the vault stays sealed |
 
-Sessions are signed cookies with no server-side record, so revoking one means rotating the secret. Each session records when it was issued, which is always right after a passkey check. Adding or revoking a passkey needs a session issued in the last two minutes; an older one asks for a passkey confirmation first. The last active passkey cannot be revoked. DuckDuckGo's email API is unofficial and may change without notice.
+Sessions are signed cookies with no server-side record, so revoking one means rotating the secret. Each session records when it was issued, which is always right after a passkey check. Adding or revoking a passkey needs a session issued in the last two minutes; with an older one, Eider asks you to sign in with one of your passkeys again first. The last active passkey cannot be revoked. DuckDuckGo's email API is unofficial and may change without notice.
 
 ## Development
 

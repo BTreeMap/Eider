@@ -5,9 +5,7 @@ use axum::http::HeaderMap;
 use axum::http::header::COOKIE;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use webauthn_rs::prelude::{
-    DiscoverableAuthentication, PasskeyAuthentication, PasskeyRegistration, Url,
-};
+use webauthn_rs::prelude::{DiscoverableAuthentication, PasskeyRegistration, Url};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 use crate::token::{MacKey, now_ms};
@@ -27,10 +25,6 @@ pub enum Ceremony {
     Register {
         user: Uuid,
         state: PasskeyRegistration,
-    },
-    Confirm {
-        user: Uuid,
-        state: PasskeyAuthentication,
     },
 }
 
