@@ -1,0 +1,38 @@
+(* Cryptographic primitives as perfect black boxes (Dolev-Yao).
+   AEAD (AES-256-GCM): decryption succeeds only with the same key and AAD.
+   Key wrap (AES-KW): unwrapping succeeds only with the wrapping key.
+   HKDF, the WebAuthn PRF and BLAKE3 keyed hashing are one-way functions.
+   Signatures: WebAuthn assertion signatures over (rpId, challenge).
+   DH: X25519 inside HPKE. *)
+
+type key.
+type skey.
+type pkey.
+type exponent.
+type G.
+
+free c: channel.
+
+fun senc(key, bitstring, bitstring): bitstring.
+reduc forall k: key, ad: bitstring, m: bitstring; sdec(k, ad, senc(k, ad, m)) = m.
+
+fun wrap(key, key): bitstring.
+reduc forall kek: key, dek: key; unwrap(kek, wrap(kek, dek)) = dek.
+
+fun hkdf(bitstring, bitstring): key.
+fun prf(key, bitstring): bitstring.
+fun mac(key, bitstring): bitstring.
+
+fun pk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall k: skey, m: bitstring; verify(pk(k), sign(k, m)) = m.
+
+const g: G.
+fun exp(G, exponent): G.
+equation forall x: exponent, y: exponent; exp(exp(g, x), y) = exp(exp(g, y), x).
+fun dhkey(G, bitstring): key.
+
+(* Constants shared by the models. *)
+const rp: bitstring.            (* EIDER_RP_ID *)
+const prf_salt: bitstring.      (* SHA-256("eider prf v1") *)
+const kek_info: bitstring.      (* "eider kek v1" *)

@@ -1,0 +1,93 @@
+(* Who can obtain a session or a new passkey for Alice.
+
+   The server is honest and holds its MAC key (derived from EIDER_SERVER_SECRET).
+   The attacker is the open internet: it calls every endpoint, holds an invite
+   and so its own accounts and passkeys, and runs a phishing site that gets
+   Alice's authenticator to sign challenges for its own rpId. Alice's TLS
+   connection to the server is private (Cloudflare is trusted).
+
+   Tokens are modeled as in src/auth.rs: ceremony state and sessions are MACed
+   claims. Session freshness (two minutes) is arithmetic and is proved in Rust
+   with Kani; here a session simply proves that a passkey check happened.
+
+   check_rp = false drops the server's rpId check: phishing signatures are then
+   expected to yield a session for Alice. *)
+
+free tls: channel [private].
+free ks: key [private].
+free alice: bitstring.
+free sk_alice: skey [private].
+const rp_evil: bitstring.
+const none: bitstring.
+const t_login, t_login_fin, t_reg_sess, t_reg_inv, t_reg_fin, t_sess, t_invite, t_reg: bitstring.
+
+table creds(bitstring, pkey).
+
+event Signed(bitstring, bitstring).        (* Alice's authenticator signed an Eider challenge *)
+event SessionIssued(bitstring).
+event CredentialAdded(bitstring, pkey).
+
+letfun session(u: bitstring) = (u, mac(ks, (t_sess, u))).
+letfun check_rp = true.
+
+let LoginStart(ch: channel) =
+    ! in(ch, =t_login); new chal: bitstring; out(ch, (chal, mac(ks, (t_login, chal)))).
+
+(* login/finish: identify, refuse a mismatched expected user, then verify. *)
+let LoginFinish(ch: channel) =
+    ! in(ch, (=t_login_fin, chal: bitstring, m: bitstring, u: bitstring, sig: bitstring, expected: bitstring));
+    if m = mac(ks, (t_login, chal)) then
+    if expected = none || expected = u then
+    get creds(=u, k) in
+    let (r: bitstring, =chal) = verify(k, sig) in
+    if r = rp || not(check_rp) then
+    event SessionIssued(u);
+    out(ch, session(u)).
+
+(* register/start with a session: a passkey for the session's own user. *)
+let RegisterWithSession(ch: channel) =
+    ! in(ch, (=t_reg_sess, u: bitstring, sm: bitstring));
+    if sm = mac(ks, (t_sess, u)) then
+    new chal: bitstring; out(ch, (u, chal, mac(ks, (t_reg, u, chal)))).
+
+(* register/start with an invite: always a new user id. *)
+let RegisterWithInvite(ch: channel) =
+    ! in(ch, (=t_reg_inv, im: bitstring));
+    if im = mac(ks, t_invite) then
+    new u: bitstring; new chal: bitstring; out(ch, (u, chal, mac(ks, (t_reg, u, chal)))).
+
+(* register/finish: the ceremony token fixes the user; the new credential signs nothing
+   ("none" attestation), so authorization comes from the token alone. Signs in. *)
+let RegisterFinish(ch: channel) =
+    ! in(ch, (=t_reg_fin, u: bitstring, chal: bitstring, m: bitstring, k: pkey));
+    if m = mac(ks, (t_reg, u, chal)) then
+    event CredentialAdded(u, k);
+    insert creds(u, k);
+    event SessionIssued(u);
+    out(ch, session(u)).
+
+let Server(ch: channel) =
+    LoginStart(ch) | LoginFinish(ch) | RegisterWithSession(ch) | RegisterWithInvite(ch) | RegisterFinish(ch).
+
+(* Alice unlocks over TLS, then adds a passkey with her session. *)
+let Alice =
+    ! ( out(tls, t_login);
+        in(tls, (chal: bitstring, m: bitstring));
+        event Signed(alice, chal);
+        out(tls, (t_login_fin, chal, m, alice, sign(sk_alice, (rp, chal)), none));
+        in(tls, (=alice, sm: bitstring));
+        new sk_new: skey;
+        out(tls, (t_reg_sess, alice, sm));
+        in(tls, (=alice, chal2: bitstring, m2: bitstring));
+        out(tls, (t_reg_fin, alice, chal2, m2, pk(sk_new))) ).
+
+(* A phishing site gets her authenticator to sign anything for its own rpId. *)
+let Phished = ! in(c, x: bitstring); out(c, sign(sk_alice, (rp_evil, x))).
+
+query ch: bitstring; event(SessionIssued(alice)) ==> event(Signed(alice, ch)).
+query k: pkey, ch: bitstring; event(CredentialAdded(alice, k)) ==> event(Signed(alice, ch)).
+
+process
+    insert creds(alice, pk(sk_alice));
+    out(c, mac(ks, t_invite));
+    ( Server(c) | Server(tls) | Alice | Phished )
