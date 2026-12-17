@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use reqwest::header::CONTENT_LENGTH;
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
@@ -82,7 +83,8 @@ impl Ddg {
         let reply: Address = self
             .send(
                 self.request(Method::POST, "email/addresses", &[])
-                    .bearer_auth(token),
+                    .bearer_auth(token)
+                    .header(CONTENT_LENGTH, 0),
             )
             .await?
             .json()
