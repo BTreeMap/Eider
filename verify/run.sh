@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Runs every proof. Each model also runs in a broken variant that must fail,
+# so a model that proves nothing by accident is caught.
+#   PROVERIF   proverif binary (default: proverif on PATH)
+#   TLA2TOOLS  tla2tools.jar (default: verify/tla2tools.jar)
+#   SKIP_KANI  set to skip cargo kani
+set -euo pipefail
+cd "$(dirname "$0")"
+PROVERIF=${PROVERIF:-proverif}
+TLA2TOOLS=${TLA2TOOLS:-$PWD/tla2tools.jar}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail=0
+
+ok() { printf 'ok    %s\n' "$1"; }
+bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
+
+tlc() { # model config expected(pass|"invariant name")
+    local out="$work/$2.out"
+    java -XX:+UseParallelGC -cp "$TLA2TOOLS" tlc2.TLC -workers auto -noGenerateSpecTE \
+        -metadir "$work/states" -config "tla/$2.cfg" "tla/$1.tla" >"$out" 2>&1 || true
+    if [ "$3" = pass ]; then
+        grep -q "No error has been found" "$out" && ok "tlc $2" || { bad "tlc $2"; tail -30 "$out"; }
+    else
+        grep -q "Invariant $3 is violated" "$out" && ok "tlc $2 violates $3" || { bad "tlc $2 should violate $3"; tail -30 "$out"; }
+    fi
+}
+
+pv() { # file expected(true|false) [letfun flag value]
+    local src="proverif/$1.pv" label="proverif $1"
+    if [ $# -gt 2 ]; then
+        src="$work/$1-$3.pv" label="proverif $1 with $3 = $4"
+        sed -E "s/^letfun $3 = [a-z]+\./letfun $3 = $4./" "proverif/$1.pv" >"$src"
+        grep -q "^letfun $3 = $4\.$" "$src" || { bad "$label: no letfun $3"; return; }
+    fi
+    local out="$work/$(basename "$src").out"
+    "$PROVERIF" -lib proverif/eider.pvl "$src" >"$out" 2>&1 || true
+    local total others
+    total=$(grep -c '^RESULT' "$out" || true)
+    others=$(grep '^RESULT' "$out" | grep -vc " is $2\.$" || true)
+    if [ "$total" -gt 0 ] && [ "$others" -eq 0 ]; then
+        ok "$label: $total queries $2"
+    else
+        bad "$label: expected every query $2"
+        grep -E '^RESULT|Error' "$out" || tail -20 "$out"
+    fi
+}
+
+tlc Sync Sync pass
+tlc Sync SyncNonAtomic SyncCorrect
+tlc Sync SyncNoCas Ordered
+tlc Revoke Revoke pass
+tlc Revoke RevokeNoLocks KeepsOne
+
+pv vault true
+pv vault false leak_provider true
+pv auth true
+pv auth false check_rp false
+pv relay true
+pv relay false leak_server_key true
+
+if [ -z "${SKIP_KANI:-}" ]; then
+    out="$work/kani.out"
+    (cd .. && cargo kani) >"$out" 2>&1 || true
+    if grep -qE '^Complete - [0-9]+ successfully verified harnesses, 0 failures' "$out"; then
+        ok "kani: $(grep -oE '[0-9]+ successfully verified harnesses' "$out")"
+    else
+        bad "kani"
+        grep -E 'VERIFICATION|Failed Checks|error' "$out" | tail -30
+    fi
+fi
+
+exit "$fail"

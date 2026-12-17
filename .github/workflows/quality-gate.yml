@@ -60,6 +60,40 @@ jobs:
           curl --retry 20 --retry-connrefused --retry-delay 1 -sf http://localhost:8080/api/v1/seal-key > /dev/null
           EIDER_INVITE="$(./target/debug/eider invite)" npm run e2e --prefix frontend
 
+  verify:
+    name: Verification (Kani, TLA+, ProVerif)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PROVERIF_URL: https://bblanche.gitlabpages.inria.fr/proverif/proverif2.05.tar.gz
+      PROVERIF_SHA256: 4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
+      TLA2TOOLS_URL: https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+      TLA2TOOLS_SHA256: b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Install ProVerif and TLA+ tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ocaml-nox ocaml-findlib
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          curl -fsSL -o proverif.tar.gz "$PROVERIF_URL"
+          echo "$PROVERIF_SHA256  proverif.tar.gz" | sha256sum -c
+          tar xzf proverif.tar.gz
+          (cd proverif2.05 && ./build -nointeract)
+          curl -fsSL -o tla2tools.jar "$TLA2TOOLS_URL"
+          echo "$TLA2TOOLS_SHA256  tla2tools.jar" | sha256sum -c
+          echo "PROVERIF=$PWD/proverif2.05/proverif" >> "$GITHUB_ENV"
+          echo "TLA2TOOLS=$PWD/tla2tools.jar" >> "$GITHUB_ENV"
+      - name: Model check and prove protocols
+        run: SKIP_KANI=1 verify/run.sh
+      - name: Prove Rust functions
+        uses: model-checking/kani-github-action@v1
+
   frontend:
     name: Frontend (lint, test, build)
     runs-on: ubuntu-latest
