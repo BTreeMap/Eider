@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use axum::http::header::SET_COOKIE;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{AppendHeaders, IntoResponse};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -14,10 +14,10 @@ use webauthn_rs::prelude::{
     RequestChallengeResponse,
 };
 
-use super::{ApiError, Session};
+use super::{ApiError, FreshSession, Session, fresh_user};
 use crate::app::App;
 use crate::auth::{
-    Ceremony, Invite, LOGIN_TTL, REGISTER_TTL, SESSION_TTL, STEP_UP_TTL, StepUp, session_cookie,
+    Ceremony, Invite, LOGIN_TTL, REGISTER_TTL, SESSION_TTL, SessionClaims, session_cookie,
 };
 use crate::db::credentials;
 
@@ -27,7 +27,6 @@ const MAX_LABEL_LEN: usize = 64;
 #[derive(Deserialize)]
 pub struct RegisterStart {
     invite: Option<String>,
-    step_up: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -36,20 +35,21 @@ pub struct RegisterOptions {
     ceremony: String,
 }
 
+// An invite creates a new user; otherwise a fresh session adds a passkey to its own user.
 pub async fn register_start(
     State(app): State<Arc<App>>,
+    headers: HeaderMap,
     Json(req): Json<RegisterStart>,
 ) -> Result<Json<RegisterOptions>, ApiError> {
-    let user = match (req.step_up, req.invite) {
-        (Some(token), None) => step_up(&app, &token)?,
-        (None, Some(invite)) => {
+    let user = match req.invite {
+        Some(invite) => {
             app.keys
                 .invite
                 .accept::<Invite>(&invite)
                 .ok_or(ApiError::Unauthorized)?;
             Uuid::new_v4()
         }
-        _ => return Err(ApiError::Unauthorized),
+        None => fresh_user(&app, &headers)?,
     };
     let exclude: Vec<CredentialID> = credentials::active_passkeys(&app.db, user)
         .await?
@@ -191,15 +191,10 @@ pub async fn confirm_start(
     Ok(Json(LoginOptions { options, ceremony }))
 }
 
-#[derive(Serialize)]
-pub struct Confirmed {
-    step_up: String,
-}
-
 pub async fn confirm_finish(
     State(app): State<Arc<App>>,
     Json(req): Json<LoginFinish>,
-) -> Result<Json<Confirmed>, ApiError> {
+) -> Result<impl IntoResponse, ApiError> {
     let Some(Ceremony::Confirm { user, state }) = app.keys.ceremony.accept(&req.ceremony) else {
         return Err(ApiError::BadRequest("ceremony"));
     };
@@ -210,8 +205,7 @@ pub async fn confirm_finish(
     credentials::active(&app.db, user, result.cred_id())
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    let step_up = app.keys.step_up.issue(&StepUp(user), STEP_UP_TTL);
-    Ok(Json(Confirmed { step_up }))
+    Ok((signed_in(&app, user), StatusCode::NO_CONTENT))
 }
 
 pub async fn logout(State(app): State<Arc<App>>) -> impl IntoResponse {
@@ -228,17 +222,11 @@ pub async fn credentials(
     Ok(Json(credentials::list(&app.db, user).await?))
 }
 
-#[derive(Deserialize)]
-pub struct Revoke {
-    step_up: String,
-}
-
 pub async fn revoke(
     State(app): State<Arc<App>>,
+    FreshSession(user): FreshSession,
     Path(id): Path<String>,
-    Json(req): Json<Revoke>,
 ) -> Result<StatusCode, ApiError> {
-    let user = step_up(&app, &req.step_up)?;
     let id = URL_SAFE_NO_PAD
         .decode(id)
         .map_err(|_| ApiError::BadRequest("credential"))?;
@@ -250,15 +238,9 @@ pub async fn revoke(
 }
 
 fn signed_in(app: &App, user: Uuid) -> AppendHeaders<[(axum::http::HeaderName, String); 1]> {
-    let token = app.keys.session.issue(&user, SESSION_TTL);
-    AppendHeaders([(SET_COOKIE, session_cookie(Some(&token), app.secure_cookie))])
-}
-
-fn step_up(app: &App, token: &str) -> Result<Uuid, ApiError> {
-    let StepUp(user) = app
+    let token = app
         .keys
-        .step_up
-        .accept(token)
-        .ok_or(ApiError::Unauthorized)?;
-    Ok(user)
+        .session
+        .issue(&SessionClaims::new(user), SESSION_TTL);
+    AppendHeaders([(SET_COOKIE, session_cookie(Some(&token), app.secure_cookie))])
 }

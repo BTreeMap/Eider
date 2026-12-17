@@ -35,8 +35,8 @@ Cargo embeds `frontend/dist` as built; run `npm run build` first, or the server 
 - Passkeys (via PRF) are the only way to open a vault. There is no recovery code or other bypass; a user exists while they have a credential row.
 - No deployment exists yet. Change the schema and API to what is right, with no migrations or backward compatibility, until the owner says a deployment exists.
 - No alias deactivation in the UI. If it is ever added, it is a flag on a permanent record.
-- No per-session or per-request server state. Ceremonies, cursors, sessions, step-up confirmations and invites are signed tokens.
-- Adding or revoking a passkey requires a step-up token from a fresh assertion by one of the user's passkeys, never the session cookie alone. One active passkey always remains.
+- No per-session or per-request server state. Ceremonies, cursors, sessions and invites are signed tokens.
+- Sessions are issued only right after a passkey assertion and carry `iat`. Adding or revoking a passkey requires a session younger than `FRESH_TTL` (`FreshSession`); nothing refreshes a session without an assertion. One active passkey always remains.
 - Browser crypto and the wire format use standard primitives (WebCrypto, HPKE RFC 9180). Server-internal hashing, MACs and KDFs use BLAKE3.
 - `frontend/src/lib/` imports nothing outside itself and carries `.ts` extensions so tests run unbundled.
 - The sealed envelope format is pinned by `seal::tests::opens_browser_envelope`; regenerate it from `frontend/src/lib/seal.ts` when the format changes on purpose.

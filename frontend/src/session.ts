@@ -1,4 +1,4 @@
-import { api } from "./api.ts";
+import { api, ApiError } from "./api.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { kekFromPrf, newDek, unwrapDek, wrapDek } from "./lib/crypto.ts";
 import * as passkey from "./passkey.ts";
@@ -46,22 +46,29 @@ export async function register(invite: string): Promise<Keys> {
     return enroll(start, await newDek());
 }
 
-// A fresh assertion from one of this vault's passkeys; the session cookie alone cannot change passkeys.
-async function confirm(): Promise<string> {
+// Passkey changes need a session issued in the last two minutes; a confirmation reissues it.
+async function confirm(): Promise<void> {
     const start = await api<Options>("POST", "/confirm/start", {});
     const { credential } = await passkey.get(start.options);
-    const done = await api<{ step_up: string }>("POST", "/confirm/finish", { ceremony: start.ceremony, credential });
-    return done.step_up;
+    await api<void>("POST", "/confirm/finish", { ceremony: start.ceremony, credential });
+}
+
+async function fresh<T>(op: () => Promise<T>): Promise<T> {
+    try {
+        return await op();
+    } catch (e) {
+        if (!(e instanceof ApiError && e.code === "reauth")) throw e;
+        await confirm();
+        return op();
+    }
 }
 
 export async function addPasskey(keys: Keys): Promise<void> {
     const dek = await unwrapDek(keys.wrappedDek, keys.kek, true);
-    const start = await api<Options>("POST", "/register/start", { step_up: await confirm() });
+    const start = await fresh(() => api<Options>("POST", "/register/start", {}));
     await enroll(start, dek);
 }
 
-export async function revokePasskey(id: string): Promise<void> {
-    await api<void>("POST", `/credentials/${id}/revoke`, { step_up: await confirm() });
-}
+export const revokePasskey = (id: string) => fresh(() => api<void>("POST", `/credentials/${id}/revoke`));
 
 export const signOut = () => api<void>("POST", "/logout");

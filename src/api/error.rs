@@ -11,6 +11,8 @@ pub enum ApiError {
     BadRequest(&'static str),
     #[error("unauthorized")]
     Unauthorized,
+    #[error("reauth")]
+    Reauth,
     #[error("forbidden")]
     Forbidden,
     #[error("not_found")]
@@ -57,7 +59,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = match &self {
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
-            ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
+            ApiError::Unauthorized | ApiError::Reauth => StatusCode::UNAUTHORIZED,
             ApiError::Forbidden => StatusCode::FORBIDDEN,
             ApiError::NotFound => StatusCode::NOT_FOUND,
             ApiError::Conflict => StatusCode::CONFLICT,

@@ -57,9 +57,17 @@ await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("fresh page load signs in and syncs");
 
+// The session is still fresh from sign-in, so answer the first passkey change with reauth,
+// as the server would after two minutes, to drive the confirmation path.
+let confirms = 0;
+page.on("requestfinished", (r) => r.url().endsWith("/api/v1/confirm/finish") && confirms++);
+const reauthOnce = (pattern) =>
+    page.route(pattern, (route) => route.fulfill({ status: 401, json: { error: "reauth" } }), { times: 1 });
+
 // An idle virtual key with no credential would answer the confirmation prompt and abort it,
 // so the second key starts responding only once the first has confirmed.
 const second = await authenticator({ transport: "usb", automaticPresenceSimulation: false });
+await reauthOnce("**/api/v1/register/start");
 await page.route("**/api/v1/confirm/finish", async (route) => {
     await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: true });
     await route.continue();
@@ -68,6 +76,7 @@ await page.route("**/api/v1/confirm/finish", async (route) => {
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Add a passkey" }).click();
 await page.getByRole("button", { name: "Revoke" }).first().waitFor({ timeout: 15000 });
+if (confirms !== 1) throw new Error(`expected one confirmation, saw ${confirms}`);
 step("second passkey added after confirming with the first");
 await page.unrouteAll();
 
@@ -78,12 +87,15 @@ await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("second passkey unlocks the same vault");
 
+await reauthOnce("**/api/v1/credentials/*/revoke");
 page.once("dialog", (d) => d.accept());
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Revoke" }).first().click();
 await page.getByText("revoked").waitFor({ timeout: 15000 });
 if (await page.getByRole("button", { name: "Revoke" }).count()) throw new Error("last passkey still revocable");
 await page.getByText("This is your only passkey").waitFor();
+await page.unrouteAll();
+if (confirms !== 2) throw new Error(`expected two confirmations, saw ${confirms}`);
 step("first passkey revoked after confirming with the second");
 
 await browser.close();

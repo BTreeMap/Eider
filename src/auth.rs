@@ -10,11 +10,11 @@ use webauthn_rs::prelude::{
 };
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
-use crate::token::MacKey;
+use crate::token::{MacKey, now_ms};
 
 pub const LOGIN_TTL: Duration = Duration::from_secs(30);
 pub const REGISTER_TTL: Duration = Duration::from_secs(120);
-pub const STEP_UP_TTL: Duration = Duration::from_secs(120);
+pub const FRESH_TTL: Duration = Duration::from_secs(120);
 pub const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 const SESSION_COOKIE: &str = "eider_session";
 
@@ -34,9 +34,26 @@ pub enum Ceremony {
     },
 }
 
-// Proof of a passkey assertion moments ago; a session cookie alone cannot add or revoke passkeys.
+// Issued only right after a passkey assertion, so iat is when the user last proved a passkey.
 #[derive(Serialize, Deserialize)]
-pub struct StepUp(pub Uuid);
+pub struct SessionClaims {
+    pub user: Uuid,
+    pub iat: u64,
+}
+
+impl SessionClaims {
+    pub fn new(user: Uuid) -> Self {
+        Self {
+            user,
+            iat: now_ms(),
+        }
+    }
+
+    // Fresh sessions may add or revoke passkeys.
+    pub fn is_fresh(&self) -> bool {
+        now_ms().saturating_sub(self.iat) <= FRESH_TTL.as_millis() as u64
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 pub struct Invite;
@@ -48,7 +65,7 @@ pub fn webauthn(rp_id: &str, origin: &Url) -> Result<Webauthn> {
         .build()?)
 }
 
-pub fn session_user(headers: &HeaderMap, key: &MacKey) -> Option<Uuid> {
+pub fn session(headers: &HeaderMap, key: &MacKey) -> Option<SessionClaims> {
     headers
         .get_all(COOKIE)
         .iter()
@@ -78,13 +95,23 @@ mod tests {
     fn reads_session_among_cookies() {
         let key = MacKey::derive("t", b"0123456789abcdef0123456789abcdef");
         let user = Uuid::new_v4();
-        let token = key.issue(&user, SESSION_TTL);
+        let token = key.issue(&SessionClaims::new(user), SESSION_TTL);
         let mut headers = HeaderMap::new();
         headers.insert(
             COOKIE,
             HeaderValue::from_str(&format!("a=b; {SESSION_COOKIE}={token}; c=d")).unwrap(),
         );
-        assert_eq!(session_user(&headers, &key), Some(user));
+        let found = session(&headers, &key).unwrap();
+        assert_eq!(found.user, user);
+        assert!(found.is_fresh());
+    }
+
+    #[test]
+    fn freshness_expires() {
+        let mut s = SessionClaims::new(Uuid::new_v4());
+        assert!(s.is_fresh());
+        s.iat -= FRESH_TTL.as_millis() as u64 + 1;
+        assert!(!s.is_fresh());
     }
 
     #[test]
@@ -92,11 +119,11 @@ mod tests {
         let key = MacKey::derive("t", b"0123456789abcdef0123456789abcdef");
         let other = MacKey::derive("u", b"0123456789abcdef0123456789abcdef");
         let mut headers = HeaderMap::new();
-        let token = other.issue(&Uuid::new_v4(), SESSION_TTL);
+        let token = other.issue(&SessionClaims::new(Uuid::new_v4()), SESSION_TTL);
         headers.insert(
             COOKIE,
             HeaderValue::from_str(&format!("{SESSION_COOKIE}={token}")).unwrap(),
         );
-        assert_eq!(session_user(&headers, &key), None);
+        assert!(session(&headers, &key).is_none());
     }
 }

@@ -21,7 +21,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use eider::app::{App, relay_limiter};
-use eider::auth::{Invite, SESSION_TTL, STEP_UP_TTL, StepUp, webauthn};
+use eider::auth::{FRESH_TTL, Invite, SESSION_TTL, SessionClaims, webauthn};
 use eider::ddg::Ddg;
 use eider::keys::Keys;
 use eider::token::now_ms;
@@ -79,9 +79,21 @@ impl Harness {
         let id = Uuid::new_v4();
         let cookie = format!(
             "eider_session={}",
-            self.app.keys.session.issue(&id, SESSION_TTL)
+            self.app
+                .keys
+                .session
+                .issue(&SessionClaims::new(id), SESSION_TTL)
         );
         (id, cookie)
+    }
+
+    fn stale_cookie(&self, user: Uuid) -> String {
+        let claims = SessionClaims {
+            user,
+            iat: now_ms() - FRESH_TTL.as_millis() as u64 - 1,
+        };
+        let token = self.app.keys.session.issue(&claims, SESSION_TTL);
+        format!("eider_session={token}")
     }
 
     async fn call(
@@ -618,69 +630,46 @@ async fn items_full_page_is_last() {
 }
 
 #[tokio::test]
-async fn passkey_changes_need_step_up() {
+async fn passkey_changes_need_fresh_session() {
     let h = Harness::new().await;
-    let (user, cookie) = h.user();
-    let (other, _) = h.user();
-    let step_up = |u: Uuid| h.app.keys.step_up.issue(&StepUp(u), STEP_UP_TTL);
-    let session_token = cookie.strip_prefix("eider_session=").unwrap().to_owned();
-    let register =
-        |body: Value| h.call("POST", "/api/v1/register/start", Some(&cookie), Some(body));
-
-    assert_eq!(register(json!({})).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        register(json!({"step_up": session_token})).await.0,
-        StatusCode::UNAUTHORIZED
-    );
-    let invite = h.app.keys.invite.issue(&Invite, Duration::from_secs(60));
-    assert_eq!(
-        register(json!({"step_up": step_up(user), "invite": invite}))
-            .await
-            .0,
-        StatusCode::UNAUTHORIZED
-    );
-    let (s, body) = register(json!({"step_up": step_up(user)})).await;
+    let (user, fresh) = h.user();
+    let (_, other) = h.user();
+    let stale = h.stale_cookie(user);
+    let register = "/api/v1/register/start";
+    let (s, body) = h
+        .call("POST", register, Some(&stale), Some(json!({})))
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"], json!("reauth"));
+    let (s, body) = h
+        .call("POST", register, Some(&fresh), Some(json!({})))
+        .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(
         body["options"]["publicKey"]["user"]["id"],
         json!(URL_SAFE_NO_PAD.encode(user.as_bytes()))
     );
+    let (s, _) = h.call("GET", "/api/v1/items", Some(&stale), None).await;
+    assert_eq!(s, StatusCode::OK, "stale sessions keep ordinary access");
 
     let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
     add_credential(&h, user, &a).await;
     add_credential(&h, user, &b).await;
-    let uri = format!("/api/v1/credentials/{}/revoke", URL_SAFE_NO_PAD.encode(a));
-    assert_ne!(
-        h.call("POST", &uri, Some(&cookie), None).await.0,
-        StatusCode::NO_CONTENT
+    let revoke = |id: &[u8]| format!("/api/v1/credentials/{}/revoke", URL_SAFE_NO_PAD.encode(id));
+    let (s, body) = h.call("POST", &revoke(&a), Some(&stale), None).await;
+    assert_eq!(
+        (s, &body["error"]),
+        (StatusCode::UNAUTHORIZED, &json!("reauth"))
     );
     assert_eq!(
-        h.call(
-            "POST",
-            &uri,
-            Some(&cookie),
-            Some(json!({"step_up": session_token}))
-        )
-        .await
-        .0,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        h.call("POST", &uri, None, Some(json!({"step_up": step_up(other)})))
-            .await
-            .0,
+        h.call("POST", &revoke(&a), Some(&other), None).await.0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        h.call("POST", &uri, None, Some(json!({"step_up": step_up(user)})))
-            .await
-            .0,
+        h.call("POST", &revoke(&a), Some(&fresh), None).await.0,
         StatusCode::NO_CONTENT
     );
-    let last = format!("/api/v1/credentials/{}/revoke", URL_SAFE_NO_PAD.encode(b));
-    let (s, body) = h
-        .call("POST", &last, None, Some(json!({"step_up": step_up(user)})))
-        .await;
+    let (s, body) = h.call("POST", &revoke(&b), Some(&fresh), None).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], json!("last_passkey"));
 }

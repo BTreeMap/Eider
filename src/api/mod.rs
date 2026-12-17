@@ -9,7 +9,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
-use axum::http::{Method, header};
+use axum::http::{HeaderMap, Method, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -67,8 +67,27 @@ impl FromRequestParts<Arc<App>> for Session {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
-        crate::auth::session_user(&parts.headers, &app.keys.session)
-            .map(Session)
+        crate::auth::session(&parts.headers, &app.keys.session)
+            .map(|s| Session(s.user))
             .ok_or(ApiError::Unauthorized)
     }
+}
+
+// A session issued within FRESH_TTL; required to add or revoke passkeys.
+pub struct FreshSession(pub Uuid);
+
+impl FromRequestParts<Arc<App>> for FreshSession {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
+        fresh_user(app, &parts.headers).map(FreshSession)
+    }
+}
+
+fn fresh_user(app: &App, headers: &HeaderMap) -> Result<Uuid, ApiError> {
+    let session = crate::auth::session(headers, &app.keys.session).ok_or(ApiError::Unauthorized)?;
+    session
+        .is_fresh()
+        .then_some(session.user)
+        .ok_or(ApiError::Reauth)
 }
