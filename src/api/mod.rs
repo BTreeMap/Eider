@@ -1,0 +1,74 @@
+mod assets;
+mod auth;
+mod error;
+mod relay;
+mod vault;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{FromRequestParts, Request, State};
+use axum::http::request::Parts;
+use axum::http::{Method, header};
+use axum::middleware::{self, Next};
+use axum::response::Response;
+use axum::routing::{get, post};
+use uuid::Uuid;
+
+pub use error::ApiError;
+
+use crate::app::App;
+
+pub fn router(app: Arc<App>) -> Router {
+    let api = Router::new()
+        .route("/register/start", post(auth::register_start))
+        .route("/register/finish", post(auth::register_finish))
+        .route("/recover/start", post(auth::recover_start))
+        .route("/login/start", post(auth::login_start))
+        .route("/login/finish", post(auth::login_finish))
+        .route("/logout", post(auth::logout))
+        .route("/me", get(auth::me))
+        .route("/credentials", get(auth::credentials))
+        .route("/credentials/{id}/revoke", post(auth::revoke))
+        .route("/items", get(vault::page).post(vault::put))
+        .route("/seal-key", get(relay::seal_key))
+        .route("/ddg/loginlink", post(relay::login_link))
+        .route("/ddg/login", post(relay::login))
+        .route("/ddg/generate", post(relay::generate))
+        .route("/ddg/status", post(relay::status))
+        .layer(middleware::from_fn_with_state(app.clone(), same_origin));
+    Router::new()
+        .nest("/api/v1", api)
+        .fallback(assets::serve)
+        .with_state(app)
+}
+
+// Cookie auth needs CSRF defence beyond SameSite; reject foreign writes.
+async fn same_origin(
+    State(app): State<Arc<App>>,
+    req: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    if req.method() != Method::GET && req.method() != Method::HEAD {
+        let origin = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok());
+        if origin != Some(app.origin.as_str()) {
+            return Err(ApiError::Forbidden);
+        }
+    }
+    Ok(next.run(req).await)
+}
+
+pub struct Session(pub Uuid);
+
+impl FromRequestParts<Arc<App>> for Session {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
+        crate::auth::session_user(&parts.headers, &app.keys.session)
+            .map(Session)
+            .ok_or(ApiError::Unauthorized)
+    }
+}
