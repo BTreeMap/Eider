@@ -20,11 +20,6 @@ export function Accounts({ vault, snap, adding }: { vault: Vault; snap: Snapshot
     // A known username keeps its label and archive flag and gets the new credentials.
     const store = (fresh: Pick<Account, "username" | "token" | "email">) => vault.save(signedIn(snap.accounts.get(fresh.username), fresh));
 
-    const open = (u = "") => {
-        setInput(u);
-        setSecret("");
-        setStep({ kind: "username" });
-    };
     const reset = () => {
         setStep({ kind: "closed" });
         setInput("");
@@ -39,10 +34,9 @@ export function Accounts({ vault, snap, adding }: { vault: Vault; snap: Snapshot
                     vault={vault}
                     account={a}
                     aliases={snap.aliases.filter((x) => x.account === a.username).length}
-                    onSignIn={() => open(a.username)}
                 />
             ))}
-            {step.kind === "closed" && <Button onClick={() => open()}>Add Duck account</Button>}
+            {step.kind === "closed" && <Button onClick={() => setStep({ kind: "username" })}>Add Duck account</Button>}
             {step.kind !== "closed" && (
                 <Card className="grid gap-4">
                     <h2 className="text-lg font-medium tracking-tight">{title}</h2>
@@ -99,7 +93,7 @@ export function Accounts({ vault, snap, adding }: { vault: Vault; snap: Snapshot
     );
 }
 
-function AccountRow({ vault, account: a, aliases, onSignIn }: { vault: Vault; account: Account; aliases: number; onSignIn: () => void }) {
+function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Account; aliases: number }) {
     const { busy, error, run } = useAction();
     return (
         <Card className="grid gap-2">
@@ -118,12 +112,9 @@ function AccountRow({ vault, account: a, aliases, onSignIn }: { vault: Vault; ac
                 className="rounded-md bg-transparent px-1 text-sm outline-none focus:bg-white/5"
             />
             {error && <Notice>{error}</Notice>}
-            <div className="flex flex-wrap gap-2">
-                <Button tone="quiet" disabled={busy} onClick={() => run(() => vault.save({ ...a, archived: !a.archived }))}>
-                    {a.archived ? "Unarchive" : "Archive"}
-                </Button>
-                <Button tone="quiet" onClick={onSignIn}>Sign in again</Button>
-            </div>
+            <Button tone="quiet" disabled={busy} onClick={() => run(() => vault.save({ ...a, archived: !a.archived }))}>
+                {a.archived ? "Unarchive" : "Archive"}
+            </Button>
         </Card>
     );
 }
