@@ -1,0 +1,104 @@
+// Scenarios from verify/tla/Sync.tla, run against the real Mirror.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MemReplica, randomSchedules, Server, Tab, seqs, sorted } from "./fake.ts";
+import { Mirror } from "./sync.ts";
+
+test("sync pages through the server in order and resumes from the cursor", async () => {
+    const server = new Server(3);
+    const replica = new MemReplica();
+    const tab = new Tab(replica, server);
+    server.add(10);
+    await tab.sync();
+    assert.deepEqual(seqs(tab.view), sorted(server.committed));
+    server.add(2);
+    let fetched = 0;
+    await tab.mirror.sync(async (c) => (fetched++, server.page(c)));
+    assert.equal(fetched, 1);
+    assert.deepEqual(seqs(tab.view), sorted(server.committed));
+});
+
+test("a row committed behind the cursor forces one reset and is not lost", async () => {
+    const server = new Server(2);
+    const tab = new Tab(new MemReplica(), server);
+    const late = server.insert();
+    server.add(1);
+    await tab.sync();
+    assert.deepEqual(seqs(tab.view), [2]);
+    server.commit(late);
+    await tab.sync();
+    assert.deepEqual(seqs(tab.view), [1, 2]);
+});
+
+test("a crash at any step loses nothing and duplicates nothing", async () => {
+    for (let step = 0; step < 6; step++) {
+        const server = new Server(1);
+        const replica = new MemReplica();
+        server.add(4);
+        let calls = 0;
+        const crashing = new Mirror(replica, {
+            replace: () => {},
+            extend: () => {
+                if (++calls === step) throw new Error("crash after save");
+            },
+        });
+        await crashing
+            .sync(async (c) => {
+                if (++calls === step) throw new Error("crash before save");
+                return server.page(c);
+            })
+            .catch(() => {});
+        const reloaded = new Tab(replica, server);
+        await reloaded.sync();
+        assert.deepEqual(seqs(replica.rows), [1, 2, 3, 4]);
+    }
+});
+
+test("two tabs fetching the same page save it once", async () => {
+    const server = new Server(2);
+    const replica = new MemReplica();
+    server.add(3);
+    const a = new Tab(replica, server);
+    const b = new Tab(replica, server);
+    await a.mirror.load();
+    await b.mirror.load();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = a.mirror.sync(async (c) => {
+        const page = server.page(c);
+        await gate;
+        return page;
+    });
+    await b.sync();
+    release();
+    await slow;
+    assert.deepEqual(seqs(replica.rows), [1, 2, 3]);
+    assert.deepEqual(seqs(a.view), [1, 2, 3]);
+});
+
+test("a second mismatch fails the sync and leaves an ordered replica", async () => {
+    const server = new Server(2);
+    const replica = new MemReplica();
+    server.add(3);
+    const mirror = new Mirror(replica, { replace: () => {}, extend: () => {} });
+    await assert.rejects(
+        mirror.sync(async (c) => {
+            const page = server.page(c);
+            return page.total === undefined ? page : { ...page, total: page.total + 1 };
+        }),
+        /did not converge/,
+    );
+    assert.deepEqual(seqs(replica.rows), [1, 2, 3]);
+});
+
+test("an empty page that is not the last is rejected", async () => {
+    const mirror = new Mirror(new MemReplica(), { replace: () => {}, extend: () => {} });
+    await assert.rejects(mirror.sync(async () => ({ items: [], cursor: "0" })), /empty page/);
+});
+
+test("random schedules of commits, tabs and crashes keep every invariant", async () => {
+    await randomSchedules(300, async () => {
+        const replica = new MemReplica();
+        return [replica, replica];
+    });
+});

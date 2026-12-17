@@ -2,7 +2,8 @@ import { api, explain } from "./api.ts";
 import * as idb from "./idb.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
-import { apply, emptyState, keepsIdentity, parseBody, type Account, type Alias, type Body, type Row, type Username } from "./lib/vault.ts";
+import { Mirror, type Page } from "./lib/sync.ts";
+import { apply, emptyState, keepsIdentity, overlay, parseBody, type Account, type Alias, type Body, type Row, type Username } from "./lib/vault.ts";
 
 export interface Keys {
     userId: string;
@@ -18,17 +19,17 @@ export interface Snapshot {
     error: string | null;
 }
 
-interface Page {
-    items: Row[];
-    cursor: string;
-    total?: number; // present only on the last page
-}
+const fetchPage = (cursor: string | null) => api<Page>("GET", cursor ? `/items?cursor=${cursor}` : "/items");
 
+// What the user sees: the server rows in order, then rows posted since the last sync began, then the outbox.
 export class Vault {
     readonly keys: Keys;
     private readonly db: IDBDatabase;
-    private state = emptyState();
-    private pending = 0;
+    private readonly mirror: Mirror;
+    private base = emptyState();
+    private sent: (Body | null)[] = [];
+    private outbox = new Map<number, Body | null>();
+    private view = emptyState();
     private error: string | null = null;
     private flushing: Promise<void> = Promise.resolve();
     private listeners = new Set<() => void>();
@@ -37,13 +38,21 @@ export class Vault {
     private constructor(keys: Keys, db: IDBDatabase) {
         this.keys = keys;
         this.db = db;
+        this.mirror = new Mirror(idb.replica(db), {
+            replace: (rows) => {
+                this.base = emptyState();
+                return this.absorb(rows);
+            },
+            extend: (rows) => this.absorb(rows),
+        });
     }
 
     static async open(keys: Keys): Promise<Vault> {
         const v = new Vault(keys, await idb.open(`eider-${keys.userId}`));
-        await v.absorb(await idb.all<Row>(v.db, "rows"));
-        await v.absorb(await idb.all<Row>(v.db, "outbox"));
-        v.pending = await idb.count(v.db, "outbox");
+        await v.mirror.load();
+        const entries = await idb.outbox.entries(v.db);
+        const bodies = await Promise.all(entries.map(([, row]) => v.decrypt(row)));
+        entries.forEach(([key], i) => v.outbox.set(key, bodies[i]));
         v.emit();
         await v.sync().catch((e) => v.fail(e));
         void v.flush();
@@ -62,36 +71,21 @@ export class Vault {
         this.listeners.clear();
     }
 
+    // Rows posted before this sync began are in its result, so they leave the overlay.
     async sync(): Promise<void> {
-        for (let attempt = 0; attempt < 2; attempt++) {
-            let cursor = await idb.get<string>(this.db, "meta", "cursor");
-            for (;;) {
-                const page = await api<Page>("GET", cursor ? `/items?cursor=${cursor}` : "/items");
-                for (const row of page.items) await idb.put(this.db, "rows", row);
-                await this.absorb(page.items);
-                cursor = page.cursor;
-                await idb.put(this.db, "meta", cursor, "cursor");
-                if (page.total === undefined) continue;
-                if (page.total === (await idb.count(this.db, "rows"))) {
-                    this.error = null;
-                    return this.emit();
-                }
-                break;
-            }
-            await idb.clear(this.db, "rows");
-            await idb.clear(this.db, "meta");
-        }
-        throw new Error("Sync did not converge; the server and this device disagree.");
+        const sent = this.sent.length;
+        await this.mirror.sync(fetchPage);
+        this.sent.splice(0, sent);
+        this.error = null;
+        this.emit();
     }
 
     async save(body: Body): Promise<void> {
-        const prev = body.type === "alias" ? this.state.aliases.get(body.address) : undefined;
+        const prev = body.type === "alias" ? this.view.aliases.get(body.address) : undefined;
         if (prev && body.type === "alias" && !keepsIdentity(prev, body)) throw new Error("An alias keeps its account and creation time.");
         const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId), JSON.stringify(body));
-        const row: Row = { ciphertext: encode(ct) };
-        await idb.put(this.db, "outbox", row);
-        apply(this.state, body);
-        this.pending++;
+        const key = await idb.outbox.add(this.db, { ciphertext: encode(ct) });
+        this.outbox.set(key, body);
         this.emit();
         void this.flush();
     }
@@ -101,18 +95,24 @@ export class Vault {
         return this.flushing;
     }
 
-    // Posts the outbox in order; the rows come back through sync, which keeps local order equal to server order.
+    // Posts the outbox in order and removes each row only after the server has it.
     private async drain() {
-        const keys = await idb.keys(this.db, "outbox");
-        const rows = await idb.all<Row>(this.db, "outbox");
-        for (const [i, row] of rows.entries()) {
+        const entries = await idb.outbox.entries(this.db);
+        const queued = new Set(entries.map(([key]) => key));
+        for (const [key, body] of this.outbox) if (!queued.has(key)) this.posted(key, body); // another tab sent it
+        for (const [key, row] of entries) {
             await api<void>("POST", "/items", row);
-            await idb.del(this.db, "outbox", keys[i]);
-            this.pending--;
+            await idb.outbox.remove(this.db, key);
+            this.posted(key, this.outbox.get(key) ?? null);
             this.error = null;
             this.emit();
         }
-        if (rows.length) await this.sync();
+        if (entries.length) await this.sync();
+    }
+
+    private posted(key: number, body: Body | null) {
+        this.outbox.delete(key);
+        this.sent.push(body);
     }
 
     private async decrypt(row: Row): Promise<Body | null> {
@@ -124,8 +124,8 @@ export class Vault {
     }
 
     // Decrypts in parallel, applies in order.
-    private async absorb(rows: Row[]) {
-        for (const body of await Promise.all(rows.map((r) => this.decrypt(r)))) if (body) apply(this.state, body);
+    private async absorb(rows: readonly Row[]) {
+        for (const body of await Promise.all(rows.map((r) => this.decrypt(r)))) if (body) apply(this.base, body);
     }
 
     private fail(e: unknown) {
@@ -134,10 +134,11 @@ export class Vault {
     }
 
     private emit() {
+        this.view = overlay(this.base, [...this.sent, ...this.outbox.values()]);
         this.snapshot = {
-            accounts: new Map(this.state.accounts),
-            aliases: [...this.state.aliases.values()].sort((a, b) => b.created - a.created),
-            pending: this.pending,
+            accounts: this.view.accounts,
+            aliases: [...this.view.aliases.values()].sort((a, b) => b.created - a.created),
+            pending: this.outbox.size,
             error: this.error,
         };
         for (const l of this.listeners) l();

@@ -14,7 +14,7 @@ import {
 } from "./crypto.ts";
 import { openReply, seal } from "./seal.ts";
 import { replyAddress } from "./compose.ts";
-import { address, apply, emptyState, keepsIdentity, parseBody, signedIn, username, type Alias } from "./vault.ts";
+import { address, apply, emptyState, keepsIdentity, overlay, parseBody, signedIn, username, type Alias } from "./vault.ts";
 
 test("base64url round trip", () => {
     for (const n of [0, 1, 2, 3, 31, 32, 33]) {
@@ -100,6 +100,16 @@ test("the newest row per identity wins", () => {
     apply(s, alias({ label: "two" }));
     assert.equal(s.aliases.size, 2);
     assert.equal(s.aliases.get(address("quiet-river")!)!.label, "two");
+});
+
+test("pending edits win over server rows without changing them", () => {
+    const base = emptyState();
+    apply(base, alias({ label: "server" }));
+    const view = overlay(base, [null, alias({ label: "pending" }), alias({ address: address("new")! })]);
+    assert.equal(view.aliases.get(address("quiet-river")!)!.label, "pending");
+    assert.equal(view.aliases.size, 2);
+    assert.equal(base.aliases.get(address("quiet-river")!)!.label, "server");
+    assert.equal(base.aliases.size, 1);
 });
 
 test("an alias keeps its account and creation time", () => {

@@ -1,9 +1,12 @@
-export type Store = "rows" | "outbox" | "meta";
+import type { Head, Replica } from "./lib/sync.ts";
+import type { Row } from "./lib/vault.ts";
+
+const EMPTY: Head = { cursor: null, tag: "" };
 
 // rows and outbox use auto-increment keys, so key order is arrival order.
 export function open(name: string): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-        const req = indexedDB.open(name, 2);
+        const req = indexedDB.open(name, 3);
         req.onupgradeneeded = () => {
             const db = req.result;
             for (const s of Array.from(db.objectStoreNames)) db.deleteObjectStore(s);
@@ -16,23 +19,65 @@ export function open(name: string): Promise<IDBDatabase> {
     });
 }
 
-function done<T>(req: IDBRequest<T>): Promise<T> {
+// Runs body in one transaction; result() is read once the transaction has committed.
+function transact<T>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode, body: (t: IDBTransaction) => () => T): Promise<T> {
     return new Promise((resolve, reject) => {
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+        const t = db.transaction(stores, mode);
+        const result = body(t);
+        t.oncomplete = () => resolve(result());
+        t.onerror = () => reject(t.error);
+        t.onabort = () => reject(t.error);
     });
 }
 
-function store(db: IDBDatabase, name: Store, mode: IDBTransactionMode): IDBObjectStore {
-    return db.transaction(name, mode).objectStore(name);
+const newHead = (cursor: string | null): Head => ({ cursor, tag: crypto.randomUUID() });
+
+export function replica(db: IDBDatabase): Replica {
+    return {
+        load: () =>
+            transact(db, ["rows", "meta"], "readonly", (t) => {
+                const rows = t.objectStore("rows").getAll();
+                const head = t.objectStore("meta").get("head");
+                return () => ({ head: (head.result as Head | undefined) ?? EMPTY, rows: rows.result as Row[] });
+            }),
+        append: (from, rows, cursor) =>
+            transact(db, ["rows", "meta"], "readwrite", (t) => {
+                let next: Head | null = null;
+                const req = t.objectStore("meta").get("head");
+                req.onsuccess = () => {
+                    if (((req.result as Head | undefined) ?? EMPTY).tag !== from.tag) return;
+                    next = newHead(cursor);
+                    const store = t.objectStore("rows");
+                    for (const row of rows) store.add(row);
+                    t.objectStore("meta").put(next, "head");
+                };
+                return () => next;
+            }),
+        reset: () =>
+            transact(db, ["rows", "meta"], "readwrite", (t) => {
+                const next = newHead(null);
+                t.objectStore("rows").clear();
+                t.objectStore("meta").put(next, "head");
+                return () => next;
+            }),
+    };
 }
 
-export const all = <T>(db: IDBDatabase, name: Store) => done(store(db, name, "readonly").getAll()) as Promise<T[]>;
-export const keys = (db: IDBDatabase, name: Store) => done(store(db, name, "readonly").getAllKeys());
-export const count = (db: IDBDatabase, name: Store) => done(store(db, name, "readonly").count());
-export const get = <T>(db: IDBDatabase, name: Store, key: IDBValidKey) =>
-    done(store(db, name, "readonly").get(key)) as Promise<T | undefined>;
-export const put = (db: IDBDatabase, name: Store, value: unknown, key?: IDBValidKey) =>
-    done(store(db, name, "readwrite").put(value, key));
-export const del = (db: IDBDatabase, name: Store, key: IDBValidKey) => done(store(db, name, "readwrite").delete(key));
-export const clear = (db: IDBDatabase, name: Store) => done(store(db, name, "readwrite").clear());
+export const outbox = {
+    entries: (db: IDBDatabase) =>
+        transact(db, ["outbox"], "readonly", (t) => {
+            const keys = t.objectStore("outbox").getAllKeys();
+            const rows = t.objectStore("outbox").getAll();
+            return () => (keys.result as number[]).map((k, i): [number, Row] => [k, rows.result[i] as Row]);
+        }),
+    add: (db: IDBDatabase, row: Row) =>
+        transact(db, ["outbox"], "readwrite", (t) => {
+            const req = t.objectStore("outbox").add(row);
+            return () => req.result as number;
+        }),
+    remove: (db: IDBDatabase, key: number) =>
+        transact(db, ["outbox"], "readwrite", (t) => {
+            t.objectStore("outbox").delete(key);
+            return () => undefined;
+        }),
+};

@@ -58,6 +58,13 @@ export function apply(state: State, body: Body): void {
     else state.aliases.set(body.address, body);
 }
 
+// Local edits not yet seen through sync come after every server row, so they win until sync returns them.
+export function overlay(base: State, pending: Iterable<Body | null>): State {
+    const state = { accounts: new Map(base.accounts), aliases: new Map(base.aliases) };
+    for (const body of pending) if (body) apply(state, body);
+    return state;
+}
+
 // An alias's address is its identity; the account that made it and when cannot change either.
 export function keepsIdentity(prev: Alias, next: Alias): boolean {
     return prev.account === next.account && prev.created === next.created;
