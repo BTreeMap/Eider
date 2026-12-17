@@ -33,7 +33,8 @@ Set `EIDER_SKIP_FRONTEND_BUILD=1` for cargo runs that should not invoke npm. Int
 - The server never sees plaintext vault data, PRF output, KEKs or DEKs. Passkey JSON sent to the server is built field by field.
 - Items are append-only. No UPDATE, DELETE or TRUNCATE on `items`; no DELETE or TRUNCATE on `users` or `credentials`. Triggers enforce it; schema changes must keep data and stay idempotent.
 - No alias deactivation in the UI. If it is ever added, it is a flag on a permanent record.
-- No per-session or per-request server state. Ceremonies, cursors, sessions and invites are signed tokens.
+- No per-session or per-request server state. Ceremonies, cursors, sessions, step-up confirmations and invites are signed tokens.
+- Adding or revoking a passkey requires a step-up token from a fresh assertion by one of the user's passkeys, never the session cookie alone. One active passkey always remains.
 - Browser crypto and the wire format use standard primitives (WebCrypto, HPKE RFC 9180). Server-internal hashing, MACs and KDFs use BLAKE3.
 - `frontend/src/lib/` imports nothing outside itself and carries `.ts` extensions so tests run unbundled.
 - The sealed envelope format is pinned by `seal::tests::opens_browser_envelope`; regenerate it from `frontend/src/lib/seal.ts` when the format changes on purpose.

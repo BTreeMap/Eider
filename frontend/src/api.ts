@@ -30,11 +30,12 @@ export function explain(e: unknown): string {
             return e.upstream ? `DuckDuckGo answered ${e.upstream}.` : "DuckDuckGo is unreachable.";
         }
         const known: Record<string, string> = {
-            unauthorized: "Not signed in, or the invite or recovery code is not valid.",
+            unauthorized: "Not signed in, the passkey confirmation expired, or the invite or recovery code is not valid.",
             rate_limited: "Too many requests to DuckDuckGo. Wait a minute.",
             ceremony: "The passkey prompt took too long. Try again.",
             stale: "Your device clock is off by more than five minutes.",
             conflict: "Another device changed this at the same time. Try again.",
+            last_passkey: "Keep at least one passkey. Add another before revoking this one.",
         };
         return known[e.code] ?? `Request failed (${e.code}).`;
     }

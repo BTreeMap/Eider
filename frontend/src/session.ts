@@ -73,9 +73,22 @@ export async function recover(code: string): Promise<Keys> {
     return { userId, ...keys };
 }
 
+// A fresh assertion from one of this vault's passkeys; the session cookie alone cannot change passkeys.
+async function confirm(): Promise<string> {
+    const start = await api<Options>("POST", "/confirm/start", {});
+    const { credential } = await passkey.get(start.options);
+    const done = await api<{ step_up: string }>("POST", "/confirm/finish", { ceremony: start.ceremony, credential });
+    return done.step_up;
+}
+
 export async function addPasskey(keys: Keys): Promise<void> {
-    const start = await api<Options>("POST", "/register/start", {});
-    await enroll(start, await unwrapDek(keys.wrappedDek, keys.kek, true));
+    const dek = await unwrapDek(keys.wrappedDek, keys.kek, true);
+    const start = await api<Options>("POST", "/register/start", { step_up: await confirm() });
+    await enroll(start, dek);
+}
+
+export async function revokePasskey(id: string): Promise<void> {
+    await api<void>("POST", `/credentials/${id}/revoke`, { step_up: await confirm() });
 }
 
 export const signOut = () => api<void>("POST", "/logout");

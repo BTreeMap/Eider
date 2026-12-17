@@ -5,13 +5,16 @@ use axum::http::HeaderMap;
 use axum::http::header::COOKIE;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use webauthn_rs::prelude::{DiscoverableAuthentication, PasskeyRegistration, Url};
+use webauthn_rs::prelude::{
+    DiscoverableAuthentication, PasskeyAuthentication, PasskeyRegistration, Url,
+};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 use crate::token::MacKey;
 
 pub const LOGIN_TTL: Duration = Duration::from_secs(30);
 pub const REGISTER_TTL: Duration = Duration::from_secs(120);
+pub const STEP_UP_TTL: Duration = Duration::from_secs(120);
 pub const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 const SESSION_COOKIE: &str = "eider_session";
 
@@ -26,7 +29,15 @@ pub enum Ceremony {
         fresh: bool,
         state: PasskeyRegistration,
     },
+    Confirm {
+        user: Uuid,
+        state: PasskeyAuthentication,
+    },
 }
+
+// Proof of a passkey assertion moments ago; a session cookie alone cannot add or revoke passkeys.
+#[derive(Serialize, Deserialize)]
+pub struct StepUp(pub Uuid);
 
 #[derive(Serialize, Deserialize)]
 pub struct Invite;

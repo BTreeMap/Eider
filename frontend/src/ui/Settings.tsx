@@ -50,7 +50,7 @@ export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: (
                                     onClick={() => {
                                         if (!confirm(`Revoke "${c.label}"? It will no longer unlock Eider.`)) return;
                                         void run(async () => {
-                                            await api<void>("POST", `/credentials/${c.id}/revoke`);
+                                            await session.revokePasskey(c.id);
                                             refresh();
                                         });
                                     }}
