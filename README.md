@@ -47,7 +47,7 @@ Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out and makes clie
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `DATABASE_URL` | yes | PostgreSQL 18 or later connection string |
 | `EIDER_SERVER_SECRET` | yes | Any string of 32 bytes or more; every server key is derived from it |
 | `EIDER_RP_ID` | yes | Passkey relying party ID: the site's domain, e.g. `eider.example.com` |
 | `EIDER_ORIGIN` | yes | Exact origin users load, e.g. `https://eider.example.com` |
@@ -65,7 +65,7 @@ Invites expire after 24 hours by default (`eider invite --hours N`) and can be u
 | Live compromise of the server | Tokens in relay calls made during the compromise, and the ability to serve altered JavaScript |
 | Leak of `EIDER_SERVER_SECRET` | Recorded relay traffic can be decrypted and sessions forged; the vault stays sealed |
 
-Sessions are signed cookies with no server-side record, so revoking one means rotating the secret. DuckDuckGo's email API is unofficial and may change without notice.
+Sessions are signed cookies with no server-side record, so revoking one means rotating the secret. A session alone cannot add or revoke passkeys: both need a passkey confirmation from the last two minutes, and the last active passkey cannot be revoked. DuckDuckGo's email API is unofficial and may change without notice.
 
 ## Development
 

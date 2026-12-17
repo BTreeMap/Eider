@@ -32,7 +32,7 @@ export function Accounts({ vault, snap, adding }: { vault: Vault; snap: Snapshot
             {step.kind === "closed" && <Button onClick={() => setStep({ kind: "username" })}>Add Duck account</Button>}
             {step.kind !== "closed" && (
                 <Card className="grid gap-4">
-                    <h2 className="text-lg font-semibold">Add Duck account</h2>
+                    <h2 className="text-lg font-medium tracking-tight">Add Duck account</h2>
                     {(step.kind === "username" || step.kind === "token") && (
                         <Field label="Duck address" placeholder="you@duck.com" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
                     )}
@@ -93,17 +93,17 @@ function AccountRow({ vault, account, aliases }: { vault: Vault; account: Entry<
         <Card className="grid gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-mono">{a.username}@duck.com</span>
-                <span className="text-sm text-stone-500">
+                <span className="text-sm text-muted">
                     {aliases} aliases{a.archived ? " · archived" : ""}
                 </span>
             </div>
-            {a.email && <span className="text-sm text-stone-500">Forwards to {a.email}</span>}
+            {a.email && <span className="text-sm text-muted">Forwards to {a.email}</span>}
             <input
                 aria-label={`Label for ${a.username}`}
                 placeholder="Label"
                 defaultValue={a.label}
                 onBlur={(e) => e.target.value !== a.label && run(async () => void (await vault.save(account.id, { ...a, label: e.target.value.trim() })))}
-                className="rounded-md bg-transparent px-1 text-sm outline-none focus:bg-stone-100 dark:focus:bg-stone-800"
+                className="rounded-md bg-transparent px-1 text-sm outline-none focus:bg-white/5"
             />
             {error && <Notice>{error}</Notice>}
             <Button tone="quiet" disabled={busy} onClick={() => run(async () => void (await vault.save(account.id, { ...a, archived: !a.archived })))}>

@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { ddg } from "../relay.ts";
 import { matches, type Account, type Alias, type Entry } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
-import { Button, Card, CopyButton, Notice } from "./kit.tsx";
+import { Button, Card, CopyButton, Notice, INPUT } from "./kit.tsx";
 import { useAction } from "./useAction.ts";
 
 const STEP = 100;
@@ -20,14 +20,14 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
                 type="search"
                 aria-label="Search aliases"
                 placeholder={`Search ${snap.aliases.length} aliases`}
-                className="min-h-11 rounded-lg border border-stone-300 bg-white px-3 dark:border-stone-700 dark:bg-stone-900"
+                className={INPUT}
                 value={query}
                 onChange={(e) => {
                     setQuery(e.target.value);
                     setShown(STEP);
                 }}
             />
-            {hits.length === 0 && <p className="text-center text-sm text-stone-500">{snap.aliases.length ? "No matches." : "No aliases yet."}</p>}
+            {hits.length === 0 && <p className="text-center text-sm text-muted">{snap.aliases.length ? "No matches." : "No aliases yet."}</p>}
             <ul className="grid gap-3">
                 {hits.slice(0, shown).map((a) => (
                     <AliasRow key={a.id} vault={vault} alias={a} account={accounts.get(a.body.account)} />
@@ -51,7 +51,8 @@ function AliasRow({ vault, alias, account }: { vault: Vault; alias: Entry<Alias>
             if (!account) throw new Error("The account for this alias is missing.");
             await vault.save(alias.id, { ...a, active: await ddg.status(account.token, a.address), checked: Date.now() });
         });
-    const status = a.active === null ? "Not owned by this account" : a.active ? "Active" : "Deactivated";
+    const [status, tone] =
+        a.active === null ? ["Not owned by this account", "text-danger"] : a.active ? ["Active", "text-success"] : ["Deactivated", "text-pending"];
 
     return (
         <li>
@@ -65,7 +66,7 @@ function AliasRow({ vault, alias, account }: { vault: Vault; alias: Entry<Alias>
                     placeholder="Label"
                     defaultValue={a.label}
                     onBlur={(e) => e.target.value !== a.label && save({ label: e.target.value.trim() })}
-                    className="rounded-md bg-transparent px-1 text-sm outline-none focus:bg-stone-100 dark:focus:bg-stone-800"
+                    className="rounded-md bg-transparent px-1 text-sm outline-none focus:bg-white/5"
                 />
                 <textarea
                     aria-label={`Notes for ${a.address}`}
@@ -73,11 +74,11 @@ function AliasRow({ vault, alias, account }: { vault: Vault; alias: Entry<Alias>
                     rows={1}
                     defaultValue={a.notes}
                     onBlur={(e) => e.target.value !== a.notes && save({ notes: e.target.value })}
-                    className="resize-y rounded-md bg-transparent px-1 text-sm outline-none focus:bg-stone-100 dark:focus:bg-stone-800"
+                    className="resize-y rounded-md bg-transparent px-1 text-sm outline-none focus:bg-white/5"
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-stone-500">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
                     <span>
-                        {account?.label || account?.username || "Unknown account"} · {new Date(a.created).toLocaleDateString()} · {status}
+                        {account?.label || account?.username || "Unknown account"} · {new Date(a.created).toLocaleDateString()} · <span className={tone}>{status}</span>
                     </span>
                     <Button tone="quiet" onClick={check} disabled={busy} aria-label={`Check status of ${a.address}`}>
                         <RefreshCw size={16} aria-hidden /> Check

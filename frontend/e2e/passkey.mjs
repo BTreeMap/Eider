@@ -60,12 +60,19 @@ await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("fresh page load signs in and syncs");
 
-const second = await authenticator({ transport: "usb" });
+// An idle virtual key with no credential would answer the confirmation prompt and abort it,
+// so the second key starts responding only once the first has confirmed.
+const second = await authenticator({ transport: "usb", automaticPresenceSimulation: false });
+await page.route("**/api/v1/confirm/finish", async (route) => {
+    await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: true });
+    await route.continue();
+});
 
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Add a passkey" }).click();
 await page.getByRole("button", { name: "Revoke" }).first().waitFor({ timeout: 15000 });
-step("second passkey added");
+step("second passkey added after confirming with the first");
+await page.unrouteAll();
 
 await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first.authenticatorId });
 await page.getByRole("button", { name: "Lock" }).click();
@@ -73,6 +80,13 @@ await page.getByRole("button", { name: "Sign in with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("second passkey unlocks the same vault");
+
+page.once("dialog", (d) => d.accept());
+await page.getByRole("button", { name: "Settings" }).click();
+await page.getByRole("button", { name: "Revoke" }).first().click();
+await page.getByText("revoked").waitFor({ timeout: 15000 });
+if (await page.getByRole("button", { name: "Revoke" }).count()) throw new Error("last passkey still revocable");
+step("first passkey revoked after confirming with the second");
 
 await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: second.authenticatorId });
 await authenticator();

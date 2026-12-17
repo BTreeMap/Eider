@@ -57,6 +57,16 @@ pub async fn active(
     }))
 }
 
+pub async fn active_passkeys(pool: &PgPool, user_id: Uuid) -> Result<Vec<Passkey>, sqlx::Error> {
+    let rows: Vec<Json<Passkey>> = sqlx::query_scalar(
+        "SELECT passkey FROM credentials WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|Json(p)| p).collect())
+}
+
 pub async fn active_ids(pool: &PgPool, user_id: Uuid) -> Result<Vec<Vec<u8>>, sqlx::Error> {
     sqlx::query_scalar("SELECT id FROM credentials WHERE user_id = $1 AND revoked_at IS NULL")
         .bind(user_id)
@@ -76,13 +86,32 @@ pub async fn list(pool: &PgPool, user_id: Uuid) -> Result<Vec<Listed>, sqlx::Err
     .await
 }
 
-pub async fn revoke(pool: &PgPool, user_id: Uuid, id: &[u8]) -> Result<bool, sqlx::Error> {
-    let done = sqlx::query(
-        "UPDATE credentials SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+pub enum Revoked {
+    Done,
+    NotFound,
+    LastActive,
+}
+
+// Locking the user's active rows serialises concurrent revokes; without it two can each see the other
+// still active and both succeed. NO KEY UPDATE is the lock the UPDATE itself takes.
+pub async fn revoke(pool: &PgPool, user_id: Uuid, id: &[u8]) -> Result<Revoked, sqlx::Error> {
+    let (found, done): (bool, bool) = sqlx::query_as(
+        "WITH active AS (
+             SELECT id FROM credentials WHERE user_id = $1 AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE
+         ), revoked AS (
+             UPDATE credentials SET revoked_at = now()
+             WHERE id = $2 AND id IN (SELECT id FROM active) AND (SELECT count(*) FROM active) > 1
+             RETURNING id
+         )
+         SELECT EXISTS (SELECT 1 FROM active WHERE id = $2), EXISTS (SELECT 1 FROM revoked)",
     )
-    .bind(id)
     .bind(user_id)
-    .execute(pool)
+    .bind(id)
+    .fetch_one(pool)
     .await?;
-    Ok(done.rows_affected() == 1)
+    Ok(match (found, done) {
+        (_, true) => Revoked::Done,
+        (true, false) => Revoked::LastActive,
+        (false, false) => Revoked::NotFound,
+    })
 }

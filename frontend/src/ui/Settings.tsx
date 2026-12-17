@@ -31,14 +31,14 @@ export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: (
     return (
         <div className="grid gap-4">
             <Card className="grid gap-3">
-                <h2 className="text-lg font-semibold">Passkeys</h2>
-                {creds === null && <p className="text-sm text-stone-500">Loading…</p>}
-                <ul className="divide-y divide-stone-200 dark:divide-stone-800">
+                <h2 className="text-lg font-medium tracking-tight">Passkeys</h2>
+                {creds === null && <p className="text-sm text-muted">Loading…</p>}
+                <ul className="divide-y divide-line">
                     {creds?.map((c) => (
                         <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                             <span>
                                 <span className="block">{c.label}</span>
-                                <span className="block text-sm text-stone-500">
+                                <span className="block text-sm text-muted">
                                     Added {new Date(c.created_ms).toLocaleDateString()}
                                     {c.revoked_ms !== null && ` · revoked ${new Date(c.revoked_ms).toLocaleDateString()}`}
                                 </span>
@@ -50,7 +50,7 @@ export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: (
                                     onClick={() => {
                                         if (!confirm(`Revoke "${c.label}"? It will no longer unlock Eider.`)) return;
                                         void run(async () => {
-                                            await api<void>("POST", `/credentials/${c.id}/revoke`);
+                                            await session.revokePasskey(c.id);
                                             refresh();
                                         });
                                     }}

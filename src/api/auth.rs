@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::http::header::SET_COOKIE;
-use axum::http::{HeaderMap, StatusCode};
 use axum::response::{AppendHeaders, IntoResponse};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -18,7 +18,7 @@ use webauthn_rs::prelude::{
 use super::{ApiError, Session};
 use crate::app::App;
 use crate::auth::{
-    Ceremony, Invite, LOGIN_TTL, REGISTER_TTL, SESSION_TTL, session_cookie, session_user,
+    Ceremony, Invite, LOGIN_TTL, REGISTER_TTL, SESSION_TTL, STEP_UP_TTL, StepUp, session_cookie,
 };
 use crate::db::{credentials, users};
 
@@ -28,6 +28,7 @@ const MAX_LABEL_LEN: usize = 64;
 #[derive(Deserialize)]
 pub struct RegisterStart {
     invite: Option<String>,
+    step_up: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -40,19 +41,18 @@ pub struct RegisterOptions {
 
 pub async fn register_start(
     State(app): State<Arc<App>>,
-    headers: HeaderMap,
     Json(req): Json<RegisterStart>,
 ) -> Result<Json<RegisterOptions>, ApiError> {
-    let opts = match session_user(&headers, &app.keys.session) {
-        Some(user) => registration(&app, user, false).await?,
-        None => {
-            let invite = req.invite.ok_or(ApiError::Unauthorized)?;
+    let opts = match (req.step_up, req.invite) {
+        (Some(token), None) => registration(&app, step_up(&app, &token)?, false).await?,
+        (None, Some(invite)) => {
             app.keys
                 .invite
                 .accept::<Invite>(&invite)
                 .ok_or(ApiError::Unauthorized)?;
             registration(&app, Uuid::new_v4(), true).await?
         }
+        _ => return Err(ApiError::Unauthorized),
     };
     Ok(Json(opts))
 }
@@ -226,6 +226,48 @@ pub async fn login_finish(
     Ok((signed_in(&app, user), Json(body)))
 }
 
+pub async fn confirm_start(
+    State(app): State<Arc<App>>,
+    Session(user): Session,
+) -> Result<Json<LoginOptions>, ApiError> {
+    let passkeys = credentials::active_passkeys(&app.db, user).await?;
+    if passkeys.is_empty() {
+        return Err(ApiError::Unauthorized);
+    }
+    let (options, state) = app
+        .webauthn
+        .start_passkey_authentication(&passkeys)
+        .map_err(|e| ApiError::Internal(e.into()))?;
+    let ceremony = app
+        .keys
+        .ceremony
+        .issue(&Ceremony::Confirm { user, state }, LOGIN_TTL);
+    Ok(Json(LoginOptions { options, ceremony }))
+}
+
+#[derive(Serialize)]
+pub struct Confirmed {
+    step_up: String,
+}
+
+pub async fn confirm_finish(
+    State(app): State<Arc<App>>,
+    Json(req): Json<LoginFinish>,
+) -> Result<Json<Confirmed>, ApiError> {
+    let Some(Ceremony::Confirm { user, state }) = app.keys.ceremony.accept(&req.ceremony) else {
+        return Err(ApiError::BadRequest("ceremony"));
+    };
+    let result = app
+        .webauthn
+        .finish_passkey_authentication(&req.credential, &state)
+        .map_err(|_| ApiError::Unauthorized)?;
+    credentials::active(&app.db, user, result.cred_id())
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+    let step_up = app.keys.step_up.issue(&StepUp(user), STEP_UP_TTL);
+    Ok(Json(Confirmed { step_up }))
+}
+
 pub async fn logout(State(app): State<Arc<App>>) -> impl IntoResponse {
     (
         AppendHeaders([(SET_COOKIE, session_cookie(None, app.secure_cookie))]),
@@ -244,24 +286,39 @@ pub async fn credentials(
     Ok(Json(credentials::list(&app.db, user).await?))
 }
 
+#[derive(Deserialize)]
+pub struct Revoke {
+    step_up: String,
+}
+
 pub async fn revoke(
     State(app): State<Arc<App>>,
-    Session(user): Session,
     Path(id): Path<String>,
+    Json(req): Json<Revoke>,
 ) -> Result<StatusCode, ApiError> {
+    let user = step_up(&app, &req.step_up)?;
     let id = URL_SAFE_NO_PAD
         .decode(id)
         .map_err(|_| ApiError::BadRequest("credential"))?;
-    if credentials::revoke(&app.db, user, &id).await? {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::NotFound)
+    match credentials::revoke(&app.db, user, &id).await? {
+        credentials::Revoked::Done => Ok(StatusCode::NO_CONTENT),
+        credentials::Revoked::NotFound => Err(ApiError::NotFound),
+        credentials::Revoked::LastActive => Err(ApiError::BadRequest("last_passkey")),
     }
 }
 
 fn signed_in(app: &App, user: Uuid) -> AppendHeaders<[(axum::http::HeaderName, String); 1]> {
     let token = app.keys.session.issue(&user, SESSION_TTL);
     AppendHeaders([(SET_COOKIE, session_cookie(Some(&token), app.secure_cookie))])
+}
+
+fn step_up(app: &App, token: &str) -> Result<Uuid, ApiError> {
+    let StepUp(user) = app
+        .keys
+        .step_up
+        .accept(token)
+        .ok_or(ApiError::Unauthorized)?;
+    Ok(user)
 }
 
 fn bounded(wrapped: &[u8]) -> Result<(), ApiError> {

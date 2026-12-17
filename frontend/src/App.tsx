@@ -37,7 +37,7 @@ export function App() {
         <div className="mx-auto grid min-h-dvh max-w-2xl content-start gap-4 px-4 pt-6 pb-24">
             <header className="flex items-center gap-2">
                 <img src="/favicon.svg" alt="" width={28} height={28} />
-                <h1 className="text-xl font-semibold">Eider</h1>
+                <h1 className="text-lg font-medium tracking-tight">Eider</h1>
             </header>
             {error && <Notice>{error}</Notice>}
             {vault ? (
@@ -72,7 +72,7 @@ function Unlocked({ vault, onLock, onSignOut }: { vault: Vault; onLock: () => vo
     return (
         <>
             {snap.error && <Notice>{snap.error}</Notice>}
-            {snap.pending > 0 && <Notice tone="info">{snap.pending} change(s) waiting to sync.</Notice>}
+            {snap.pending > 0 && <Notice tone="pending">{snap.pending} change(s) waiting to sync.</Notice>}
             <main>
                 {tab === "generate" && <Generate vault={vault} snap={snap} onAddAccount={() => { go("accounts"); setAdding(true); }} />}
                 {tab === "aliases" && <Aliases vault={vault} snap={snap} />}
@@ -80,14 +80,14 @@ function Unlocked({ vault, onLock, onSignOut }: { vault: Vault; onLock: () => vo
                 {tab === "compose" && <Compose snap={snap} />}
                 {tab === "settings" && <Settings vault={vault} onLock={onLock} onSignOut={onSignOut} />}
             </main>
-            <nav className="fixed inset-x-0 bottom-0 border-t border-stone-200 bg-white/95 backdrop-blur dark:border-stone-800 dark:bg-stone-950/95">
+            <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-canvas/70 pb-[env(safe-area-inset-bottom)] backdrop-blur-[25px]">
                 <ul className="mx-auto grid max-w-2xl grid-cols-5">
                     {TABS.map(({ id, label, icon: Icon }) => (
                         <li key={id}>
                             <button
                                 onClick={() => go(id)}
                                 aria-current={tab === id ? "page" : undefined}
-                                className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-xs ${tab === id ? "text-sea-600 dark:text-sea-100" : "text-stone-500"}`}
+                                className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-xs ${tab === id ? "text-ink" : "text-muted hover:text-ink"}`}
                             >
                                 <Icon size={20} aria-hidden />
                                 {label}
