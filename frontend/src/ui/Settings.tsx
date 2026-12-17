@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
+import { aliasesCsv } from "../lib/export.ts";
 import * as session from "../session.ts";
 import type { Vault } from "../vault.ts";
 import { Button, Card, Notice } from "./kit.tsx";
@@ -94,7 +95,28 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                     </Notice>
                 )}
             </Card>
+            <Card className="grid gap-3">
+                <h2 className="text-lg font-medium tracking-tight">Export</h2>
+                <p className="text-sm text-muted">
+                    Download every alias as a CSV file, your own copy if you ever lose your passkeys. The file is not encrypted. Access tokens are left out.
+                </p>
+                <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases))}>Download aliases</Button>
+            </Card>
             <Button tone="quiet" onClick={onLock}>Lock</Button>
         </div>
     );
+}
+
+function download(name: string, text: string) {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); // Safari reads the URL after click returns
+}
+
+function localDate() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

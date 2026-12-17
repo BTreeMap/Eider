@@ -114,6 +114,14 @@ await page.getByLabel("Label for passkey Laptop").waitFor({ timeout: 15000 });
 if (confirms !== 1) throw new Error("renaming a passkey asked for confirmation");
 step("passkey renamed with the ordinary session");
 
+const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download aliases" }).click()]);
+if (!/^eider-aliases-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename())) throw new Error(`export name: ${download.suggestedFilename()}`);
+const chunks = [];
+for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+const csv = Buffer.concat(chunks).toString("utf8");
+if (csv !== "\uFEFFaddress,account,label,notes,created,status\r\n") throw new Error(`export content: ${JSON.stringify(csv)}`);
+step("aliases export as a CSV file");
+
 await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first.authenticatorId });
 await page.getByRole("button", { name: "Lock" }).click();
 await page.getByRole("button", { name: "Unlock with passkey" }).click();

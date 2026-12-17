@@ -10,6 +10,7 @@ DuckDuckGo gives you private `@duck.com` addresses but no list of them. Eider ke
 - Several Duck accounts in one place, added with the one-time passphrase DuckDuckGo emails you or with an access token.
 - Passkey unlock, with no password and no recovery code.
 - A status check that asks DuckDuckGo whether an alias is still active.
+- A CSV export of every alias, so you keep your own copy if you lose every passkey.
 - Compose, which builds the address DuckDuckGo uses to send mail from an alias.
 - One Docker image and PostgreSQL.
 

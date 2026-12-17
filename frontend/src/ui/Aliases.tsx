@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { ddg } from "../relay.ts";
-import { matches, type Account, type Alias } from "../lib/vault.ts";
+import { matches, statusText, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Button, Card, CopyButton, Notice, INPUT } from "./kit.tsx";
 import { useAction } from "./useAction.ts";
@@ -49,8 +49,8 @@ function AliasRow({ vault, alias: a, account }: { vault: Vault; alias: Alias; ac
             if (!account) throw new Error(`The account ${a.account}@duck.com is not in Eider. Add it under Accounts.`);
             await vault.save({ ...a, active: await ddg.status(account.token, a.address) });
         });
-    const [status, tone] =
-        a.active === null ? ["Not owned by this account", "text-danger"] : a.active ? ["Active", "text-success"] : ["Deactivated", "text-pending"];
+    const status = statusText(a.active);
+    const tone = a.active === null ? "text-danger" : a.active ? "text-success" : "text-pending";
 
     return (
         <li>
