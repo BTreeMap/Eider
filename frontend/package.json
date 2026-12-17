@@ -8,7 +8,8 @@
         "build": "tsc -p . && vite build",
         "lint": "eslint .",
         "test": "node scripts/run-suite.mjs",
-        "verify": "npm run lint && npm test && npm run build"
+        "verify": "npm run lint && npm test && npm run build",
+        "e2e": "node e2e/passkey.mjs"
     },
     "dependencies": {
         "@hpke/core": "^1.10.1",
@@ -27,6 +28,7 @@
         "eslint-plugin-react-hooks": "^7.1.1",
         "eslint-plugin-react-refresh": "^0.5.8",
         "globals": "^17.15.0",
+        "playwright-core": "^1.66.0",
         "tailwindcss": "^4.3.5",
         "typescript": "~6.0.3",
         "typescript-eslint": "^8.76.0",
