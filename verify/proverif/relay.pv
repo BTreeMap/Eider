@@ -1,12 +1,20 @@
-(* Sealed relay fields (frontend/src/lib/seal.ts, src/seal.rs) against a network
-   that sees everything, Cloudflare included.
+(* Sealed relay fields (frontend/src/lib/seal.ts, src/seal.rs).
+
+   The attacker controls the network, Cloudflare included: it reads, drops,
+   replays and injects messages. One exception: the browser seals to the
+   server's real public key. The key comes from the same origin as the page,
+   and an attacker that could change what the page loads could change the
+   JavaScript too, which defeats every property here.
 
    HPKE base mode: the client picks an ephemeral e, the key schedule uses the DH
-   secret, the AEAD binds kid and request path as AAD, and the reply key is an
-   export of the same context. The server's static secret s is derived from
-   EIDER_SERVER_SECRET. DuckDuckGo turns a one-time passphrase into an access
-   token only it can mint (a private function). The attacker can seal its own
-   envelopes to the public key and send them to any endpoint.
+   secret, the AEAD binds the request path as AAD (the code also binds the key
+   id), and the reply key is an export of the same context. DuckDuckGo turns a
+   one-time passphrase into an access token only it can mint (a private
+   function). The attacker can seal its own envelopes and call any endpoint.
+
+   Not modeled: the fields sent in clear by design (Duck usernames, alias
+   addresses, status answers), the status endpoint, and the timestamp, so a
+   replay of an envelope to the same path within five minutes is not excluded.
 
    leak_server_key = true hands the attacker s: recorded traffic is then
    expected to open, as the README states. *)

@@ -3,11 +3,16 @@
    The server is honest and holds its MAC key (derived from EIDER_SERVER_SECRET).
    The attacker is the open internet: it calls every endpoint, holds an invite
    and so its own accounts and passkeys, and runs a phishing site that gets
-   Alice's authenticator to sign challenges for its own rpId. Alice's TLS
-   connection to the server is private (Cloudflare is trusted).
+   Alice's authenticator to sign challenges for its own rpId.
+
+   Assumed: Alice's connection to the server is private, so the attacker never
+   sees her assertions or her cookie. This covers neither a replay of
+   login/finish within LOGIN_TTL nor a stolen session cookie; a cookie younger
+   than FRESH_TTL is enough to add a passkey (see verify/README.md).
 
    Tokens are modeled as in src/auth.rs: ceremony state and sessions are MACed
-   claims. Session freshness (two minutes) is arithmetic and is proved in Rust
+   claims (one key with tags here; the code derives a key per purpose, which is
+   at least as strong). Session freshness is arithmetic and is proved in Rust
    with Kani; here a session simply proves that a passkey check happened.
 
    check_rp = false drops the server's rpId check: phishing signatures are then
@@ -25,7 +30,9 @@ table creds(bitstring, pkey).
 
 event Signed(bitstring, bitstring).        (* Alice's authenticator signed an Eider challenge *)
 event SessionIssued(bitstring).
+event LoginSession(bitstring, bitstring).  (* session from login/finish, with its challenge *)
 event CredentialAdded(bitstring, pkey).
+event Created(pkey).                      (* Alice's authenticator made this passkey *)
 
 letfun session(u: bitstring) = (u, mac(ks, (t_sess, u))).
 letfun check_rp = true.
@@ -41,6 +48,7 @@ let LoginFinish(ch: channel) =
     get creds(=u, k) in
     let (r: bitstring, =chal) = verify(k, sig) in
     if r = rp || not(check_rp) then
+    event LoginSession(u, chal);
     event SessionIssued(u);
     out(ch, session(u)).
 
@@ -77,6 +85,7 @@ let Alice =
         out(tls, (t_login_fin, chal, m, alice, sign(sk_alice, (rp, chal)), none));
         in(tls, (=alice, sm: bitstring));
         new sk_new: skey;
+        event Created(pk(sk_new));
         out(tls, (t_reg_sess, alice, sm));
         in(tls, (=alice, chal2: bitstring, m2: bitstring));
         out(tls, (t_reg_fin, alice, chal2, m2, pk(sk_new))) ).
@@ -86,6 +95,8 @@ let Phished = ! in(c, x: bitstring); out(c, sign(sk_alice, (rp_evil, x))).
 
 query ch: bitstring; event(SessionIssued(alice)) ==> event(Signed(alice, ch)).
 query k: pkey, ch: bitstring; event(CredentialAdded(alice, k)) ==> event(Signed(alice, ch)).
+query ch: bitstring; event(LoginSession(alice, ch)) ==> event(Signed(alice, ch)).
+query k: pkey; event(CredentialAdded(alice, k)) ==> event(Created(k)).
 
 process
     insert creds(alice, pk(sk_alice));

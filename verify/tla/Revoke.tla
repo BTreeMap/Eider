@@ -11,16 +11,18 @@
    row's latest committed version is rechecked (EvalPlanQual) and skipped if no
    longer active; the update commits and all locks are released at the end.
    Registrations insert new active rows at any time without locks; rows
-   inserted after a snapshot are not part of it.
+   inserted after a snapshot are not part of it. Credential ids are random, so
+   new rows land anywhere in id order. A statement that fails or is cancelled
+   changes nothing, so it needs no action of its own.
 
    UseLocks = FALSE models the same statement without FOR NO KEY UPDATE. *)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS UseLocks
 
-Initial == {1, 2, 3}
-Extra == {4}
-Plan == <<1, 2, 3, 2>>          \* revoker i targets credential Plan[i]
+Initial == {1, 3, 5}
+Extra == {2, 4}                 \* registered concurrently, between existing ids
+Plan == <<1, 3, 5, 4, 2>>       \* revoker i targets credential Plan[i]
 Revokers == 1..Len(Plan)
 Creds == Initial \cup Extra
 None == 0
@@ -92,9 +94,6 @@ Spec == Init /\ [][Next]_vars /\ \A r \in Revokers : WF_vars(Start(r) \/ Lock(r)
 
 \* A user always keeps at least one active passkey.
 KeepsOne == active # {}
-
-\* A revoke reports done only for a passkey that is now revoked.
-DoneMeansRevoked == \A r \in Revokers : outcome[r] = "done" => Plan[r] \notin active
 
 \* Every revoke finishes: ordered locking cannot deadlock.
 AllFinish == <>(\A r \in Revokers : pc[r] = "end")

@@ -12,8 +12,13 @@
    It loads the view from the replica, then for each page appends the rows and
    moves the cursor. On the last page it compares its row count with total. A
    mismatch resets the replica and fetches everything again, once; a second
-   mismatch fails the sync. A tab can crash or reload at any step; the replica
-   persists, the view does not.
+   mismatch fails the sync. A request or transaction can fail, which ends the
+   sync with the view kept; the next sync continues from it. A tab can crash or
+   reload at any step; the replica persists, the view does not.
+
+   Not modeled: who writes the server rows (Insert is any writer, so the
+   outbox is outside this model), and changes the code assumes never happen:
+   a database restore that reuses seq values, or a new cursor key.
 
    Atomic = TRUE: rows and cursor are saved in one transaction.
    Cas = TRUE: that transaction commits only if no other tab wrote the replica
@@ -123,6 +128,14 @@ Again(t) ==
     /\ staged' = [staged EXCEPT ![t] = NoPage] /\ resets' = [resets EXCEPT ![t] = 0]
     /\ UNCHANGED server /\ UNCHANGED <<rows, cursor, view, vcursor, stale, claim>>
 
+\* A failed fetch, an aborted transaction or a failed reset: no write happens,
+\* the sync ends, and the view and its head are kept.
+Abort(t) ==
+    /\ pc[t] \in {"fetch", "append", "check"}
+    /\ Goto(t, "fetch")
+    /\ staged' = [staged EXCEPT ![t] = NoPage] /\ resets' = [resets EXCEPT ![t] = 0]
+    /\ UNCHANGED server /\ UNCHANGED <<rows, cursor, view, vcursor, stale, claim>>
+
 \* Reload: the tab's memory is lost, the replica persists.
 Crash(t) ==
     /\ pc[t] # "load"
@@ -133,7 +146,7 @@ Crash(t) ==
 Next ==
     \/ Insert \/ \E s \in pending : Commit(s)
     \/ \E t \in Tabs : Load(t) \/ Fetch(t) \/ SavePage(t) \/ SaveCursor(t)
-                       \/ Check(t) \/ Again(t) \/ Crash(t)
+                       \/ Check(t) \/ Again(t) \/ Abort(t) \/ Crash(t)
 
 Spec == Init /\ [][Next]_vars
 
