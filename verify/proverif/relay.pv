@@ -1,0 +1,73 @@
+(* Sealed relay fields (frontend/src/lib/seal.ts, src/seal.rs).
+
+   The attacker controls the network, Cloudflare included: it reads, drops,
+   replays and injects messages. One exception: the browser seals to the
+   server's real public key. The key comes from the same origin as the page,
+   and an attacker that could change what the page loads could change the
+   JavaScript too, which defeats every property here.
+
+   HPKE base mode: the client picks an ephemeral e, the key schedule uses the DH
+   secret, the AEAD binds the request path as AAD (the code also binds the key
+   id), and the reply key is an export of the same context. DuckDuckGo turns a
+   one-time passphrase into an access token only it can mint (a private
+   function). The attacker can seal its own envelopes and call any endpoint.
+
+   Not modeled: the fields sent in clear by design (Duck usernames, alias
+   addresses, status answers), the status endpoint, and the timestamp, so a
+   replay of an envelope to the same path within five minutes is not excluded.
+
+   leak_server_key = true hands the attacker s: recorded traffic is then
+   expected to open, as the README states. *)
+
+free s: exponent [private].
+free otp: bitstring [private].
+free token: bitstring [private].
+const hpke_info, reply_info, empty: bitstring.
+const login_path, generate_path: bitstring.
+
+fun ddg(bitstring): bitstring [private].
+
+event Sealed(bitstring, bitstring).
+event Opened(bitstring, bitstring).
+event Answered(bitstring).
+event Received(bitstring).
+
+letfun leak_server_key = false.
+
+(* ddg/login: the OTP goes in, the access token comes back under the reply key. *)
+let Login(pks: G) =
+    new e: exponent;
+    let shared = exp(pks, e) in
+    event Sealed(login_path, otp);
+    out(c, (exp(g, e), senc(dhkey(shared, hpke_info), login_path, otp)));
+    in(c, r: bitstring);
+    let account = sdec(dhkey(shared, reply_info), empty, r) in
+    event Received(account).
+
+(* ddg/generate: the stored access token goes in. *)
+let Generate(pks: G) =
+    new e: exponent;
+    event Sealed(generate_path, token);
+    out(c, (exp(g, e), senc(dhkey(exp(pks, e), hpke_info), generate_path, token))).
+
+let Server(path: bitstring) =
+    ! in(c, (enc: G, ct: bitstring));
+    let shared = exp(enc, s) in
+    let m = sdec(dhkey(shared, hpke_info), path, ct) in
+    event Opened(path, m);
+    if path = login_path then
+    event Answered(ddg(m));
+    out(c, senc(dhkey(shared, reply_info), empty, ddg(m))).
+
+query attacker(otp).
+query attacker(token).
+query attacker(ddg(otp)).
+query p: bitstring; event(Opened(p, otp)) ==> event(Sealed(p, otp)).
+query p: bitstring; event(Opened(p, token)) ==> event(Sealed(p, token)).
+query t: bitstring; event(Received(t)) ==> event(Answered(t)).
+
+process
+    let pks = exp(g, s) in
+    out(c, pks);
+    ( !Login(pks) | !Generate(pks) | Server(login_path) | Server(generate_path)
+    | if leak_server_key then out(c, s) )

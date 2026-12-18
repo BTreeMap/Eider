@@ -1,0 +1,89 @@
+# Verification
+
+Eider's security rests on a few claims: the server cannot read what never leaves the browser or forge items, only your passkeys can get a session, and the vault on each device matches the server. This directory checks those claims by machine. ProVerif proves the protocols against an active attacker, TLC model-checks the concurrent parts, and Kani proves small Rust functions for every input. The browser has no comparable tools, so its side is covered by tests, which mirror the models where they can.
+
+The ProVerif and TLA+ models are written by hand. Each was reviewed against the code by a reader who did not see this document, and the PostgreSQL behaviour that `Revoke.tla` and `Sync.tla` assume was tested with concurrent sessions on PostgreSQL 16 (production targets 18).
+
+## What is proved
+
+### Vault confidentiality and integrity
+
+`proverif/vault.pv` treats the server as the attacker. It holds every passkey public key, wrapped key and stored row, chooses every challenge, and can send the browser any wrapped key it likes at unlock. An item has two parts. The relay part (a Duck access token, an alias address, a status flag) passes through the server whenever the relay is used, and its value comes from the server's relay answers. The private part (label, notes, archive flag, creation time) never leaves the browser.
+
+ProVerif proves that the vault key (DEK) and every private part stay secret, and that every item the browser accepts is one it sealed. A user with two passkeys from different providers is modeled; giving the attacker one provider's PRF secret breaks all four properties, as expected, since every passkey unwraps the same DEK.
+
+The relay part is neither secret from the server nor trustworthy if the server is malicious. A malicious server can, for example, answer a Duck sign-in with its own access token, so that aliases generated afterwards forward mail to it.
+
+### Sessions and passkeys
+
+`proverif/auth.pv` treats the internet as the attacker. It holds an invite, so it has accounts and passkeys of its own, and it runs a phishing site that gets the user's authenticator to sign challenges for another domain. ProVerif proves four properties:
+
+- every session from login/finish follows a signature by the user's authenticator over that same challenge, for Eider's domain;
+- every session at all, including the one after adding a passkey, follows some such signature;
+- every passkey added to the user's account follows such a signature;
+- every passkey added to the user's account is one the user's authenticator created.
+
+Dropping the server's check of the relying-party ID breaks all four.
+
+The model assumes the user's connection to the server is private, so the attacker never sees her assertions or her cookie. Two cases are therefore not covered. A login/finish request replayed within its 30-second lifetime would yield a session. A stolen session cookie younger than two minutes is enough to add the thief's own passkey, which can then sign in after the cookie expires and revoke the user's passkeys, locking her out of a vault it still cannot decrypt.
+
+The code carries part of the argument in its types. `Asserted` can only be built by `verify_login` and `verify_registration`, and `issue_session` takes one. `UserId` can only be built inside `auth`, and every vault query takes one. These hold by convention more than by construction today: the session key and the generic token signer are public, so other code in the crate could mint a session cookie without an `Asserted`. No code does. The freshness rule for passkey changes, a session issued at most two minutes ago, is the function `fresh_at`, which Kani proves exact for every pair of timestamps. It is checked when adding a passkey starts, not when it finishes, so a passkey can be added up to two and a half minutes after the last assertion.
+
+### Relay
+
+`proverif/relay.pv` gives the attacker the whole network, Cloudflare included, with one exception: the browser seals to the server's real public key. The key comes from the same origin as the page, and an attacker that could change what the page loads could change the JavaScript as well. Under this attacker, the one-time passphrase, the access token and DuckDuckGo's answer stay secret; the server opens only fields the browser sealed, for the path they were sealed for; and the browser accepts only the server's reply. With the server's HPKE key leaked, all six properties fail, which matches the README's statement that recorded relay traffic then opens.
+
+Only tokens and passphrases are sealed. Duck usernames, alias addresses and status answers travel in the clear by design, so anyone who reads the traffic sees them. The model also leaves out the timestamp, so replaying an envelope to the same endpoint within five minutes is not excluded.
+
+### Passkey revocation
+
+`tla/Revoke.tla` models the revoke statement with PostgreSQL semantics: a snapshot at statement start, row locks taken in id order, a recheck of each row after its lock, and registrations inserting rows at the same time, anywhere in id order. TLC checks five concurrent revokes and two registrations. At least one passkey always stays active, and every revoke finishes. Without the row locks, two revokes can leave a user with none.
+
+### Sync
+
+`tla/Sync.tla` models the server's page query, rows that commit out of sequence order, and two browser tabs sharing one IndexedDB replica. Either tab can crash, or have a request or transaction fail, at any step. TLC checks that every successful sync leaves the tab with exactly the server's rows in sequence order, and that the replica never holds a row twice.
+
+The model found a bug in an earlier client, which saved a page's rows and its cursor in separate transactions. A reload between the two could duplicate a page; if a row also committed behind the cursor, the duplicate and the missing row cancelled out in the row count, and sync reported success with a wrong vault. A second failure came from two tabs appending the same page. The client now writes rows and cursor in one transaction that commits only if no other tab has written since. `SyncNonAtomic.cfg` and `SyncNoCas.cfg` reproduce the two failures.
+
+The model treats the writer of server rows as abstract. It does not cover how the browser posts its own edits, and it assumes seq values are never reused and the cursor key never changes.
+
+`frontend/src/lib/sync.test.ts` and `frontend/src/idb.test.ts` replay the model's scenarios against the real client, over an in-memory replica and over IndexedDB, with seeded random schedules of two tabs, reloads and late commits.
+
+### Small functions
+
+Kani proves these server functions for every input within the stated bounds:
+
+| Function | Property |
+|---|---|
+| `auth::fresh_at` | Fresh exactly when 0 ≤ now − iat ≤ two minutes; once stale, stale forever |
+| `token::expiry`, `token::live` | A token is live exactly until issue time plus its lifetime, without overflow |
+| `token::split_tag` | Body and tag partition the input (inputs up to 32 bytes) |
+| `relay::within_window` | Accepts exactly \|now − ts\| ≤ five minutes |
+| `relay::duck_local` | Accepted names contain only URL-unreserved bytes (inputs up to 8 bytes) |
+
+## Assumptions
+
+The proofs hold only as far as these assumptions do.
+
+- The primitives behave as ideal: AES-GCM, AES-KW, HKDF-SHA256, X25519 within HPKE, keyed BLAKE3 and WebAuthn signatures. ProVerif treats them as black boxes.
+- The libraries implement them correctly: webauthn-rs, hpke and blake3 on the server, WebCrypto and @hpke/core in the browser.
+- The browser, the JavaScript it runs and the authenticators are honest.
+- PostgreSQL provides the statement snapshots and row locks the models assume, and an IndexedDB transaction is atomic.
+- TLC checks small instances: two tabs and four rows for sync, five revokes and five passkeys for revocation. These sizes cover the interleavings behind every bug we know of, but they are not a proof for every size.
+
+## Not covered
+
+- A malicious server can feed wrong values into the relay part of new items, withhold rows, or serve an old row again and so roll an alias or account back to a version it once stored. It cannot read private parts or forge items.
+- A compromised server can serve altered JavaScript, which defeats every property above.
+- Replay within a token's lifetime, and stolen session cookies, as described under sessions.
+- How the browser posts its own edits. Two tabs can post the same pending edit, and a late duplicate can land after a newer edit and revert it.
+- A database restore that reuses seq values, or a change of `EIDER_SERVER_SECRET`, which invalidates the cursors stored in browsers.
+- Timing and other side channels.
+
+## Running
+
+```bash
+PROVERIF=/path/to/proverif TLA2TOOLS=/path/to/tla2tools.jar verify/run.sh
+```
+
+The script needs ProVerif 2.05, tla2tools 1.8.0 with Java, and Kani (`cargo install --locked kani-verifier && cargo kani setup`); set `SKIP_KANI=1` to skip Kani. Every TLA+ and ProVerif model also runs in a broken variant that must fail, so a model that silently stops proving anything fails the run. CI runs the same script on every push.

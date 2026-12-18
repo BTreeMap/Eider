@@ -1,8 +1,9 @@
-import { api, ApiError, explain } from "./api.ts";
+import { api, explain } from "./api.ts";
 import * as idb from "./idb.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
-import { fold, keepsFixedFields, parseBody, type Account, type Alias, type Body, type Entry, type Row } from "./lib/vault.ts";
+import { Mirror, type Page } from "./lib/sync.ts";
+import { apply, emptyState, keepsIdentity, overlay, parseBody, type Account, type Alias, type Body, type Row, type Username } from "./lib/vault.ts";
 
 export interface Keys {
     userId: string;
@@ -12,46 +13,46 @@ export interface Keys {
 }
 
 export interface Snapshot {
-    accounts: Entry<Account>[];
-    aliases: Entry<Alias>[];
+    accounts: ReadonlyMap<Username, Account>;
+    aliases: readonly Alias[]; // newest first
     pending: number;
     error: string | null;
 }
 
-interface Pending {
-    key: string;
-    item_id: string;
-    version: number;
-    ciphertext: string;
-}
+const fetchPage = (cursor: string | null) => api<Page>("GET", cursor ? `/items?cursor=${cursor}` : "/items");
 
-interface Page {
-    items: Row[];
-    cursor: string;
-    has_more: boolean;
-    total?: number;
-}
-
+// What the user sees: the server rows in order, then rows posted since the last sync began, then the outbox.
 export class Vault {
     readonly keys: Keys;
     private readonly db: IDBDatabase;
-    private entries = new Map<string, Entry>();
-    private pending = 0;
+    private readonly mirror: Mirror;
+    private base = emptyState();
+    private sent: (Body | null)[] = [];
+    private outbox = new Map<number, Body | null>();
+    private view = emptyState();
     private error: string | null = null;
     private flushing: Promise<void> = Promise.resolve();
     private listeners = new Set<() => void>();
-    private snapshot: Snapshot = { accounts: [], aliases: [], pending: 0, error: null };
+    private snapshot: Snapshot = { accounts: new Map(), aliases: [], pending: 0, error: null };
 
     private constructor(keys: Keys, db: IDBDatabase) {
         this.keys = keys;
         this.db = db;
+        this.mirror = new Mirror(idb.replica(db), {
+            replace: (rows) => {
+                this.base = emptyState();
+                return this.absorb(rows);
+            },
+            extend: (rows) => this.absorb(rows),
+        });
     }
 
     static async open(keys: Keys): Promise<Vault> {
         const v = new Vault(keys, await idb.open(`eider-${keys.userId}`));
-        await v.absorb(await idb.all<Row>(v.db, "rows"));
-        await v.absorb(await idb.all<Pending>(v.db, "outbox"));
-        v.pending = await idb.count(v.db, "outbox");
+        await v.mirror.load();
+        const entries = await idb.outbox.entries(v.db);
+        const bodies = await Promise.all(entries.map(([, row]) => v.decrypt(row)));
+        entries.forEach(([key], i) => v.outbox.set(key, bodies[i]));
         v.emit();
         await v.sync().catch((e) => v.fail(e));
         void v.flush();
@@ -70,41 +71,23 @@ export class Vault {
         this.listeners.clear();
     }
 
+    // Rows posted before this sync began are in its result, so they leave the overlay.
     async sync(): Promise<void> {
-        for (let attempt = 0; attempt < 2; attempt++) {
-            let cursor = await idb.get<string>(this.db, "meta", "cursor");
-            for (;;) {
-                const page = await api<Page>("GET", cursor ? `/items?cursor=${cursor}` : "/items");
-                for (const row of page.items) await idb.put(this.db, "rows", row);
-                await this.absorb(page.items);
-                cursor = page.cursor;
-                await idb.put(this.db, "meta", cursor, "cursor");
-                if (page.has_more) continue;
-                if (page.total === (await idb.count(this.db, "rows"))) {
-                    this.error = null;
-                    return this.emit();
-                }
-                break;
-            }
-            await idb.clear(this.db, "rows");
-            await idb.clear(this.db, "meta");
-        }
-        throw new Error("Sync did not converge; the server and this device disagree.");
+        const sent = this.sent.length;
+        await this.mirror.sync(fetchPage);
+        this.sent.splice(0, sent);
+        this.error = null;
+        this.emit();
     }
 
-    async save(id: string | null, body: Body): Promise<string> {
-        const itemId = id ?? crypto.randomUUID();
-        const cur = this.entries.get(itemId);
-        if (cur && !keepsFixedFields(cur.body, body)) throw new Error("This field cannot change.");
-        const version = (cur?.version ?? 0) + 1;
-        const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId, itemId, version), JSON.stringify(body));
-        const pending: Pending = { key: `${itemId}:${version}`, item_id: itemId, version, ciphertext: encode(ct) };
-        await idb.put(this.db, "outbox", pending);
-        this.entries.set(itemId, { id: itemId, version, body });
-        this.pending++;
+    async save(body: Body): Promise<void> {
+        const prev = body.type === "alias" ? this.view.aliases.get(body.address) : undefined;
+        if (prev && body.type === "alias" && !keepsIdentity(prev, body)) throw new Error("An alias keeps its account and creation time.");
+        const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId), JSON.stringify(body));
+        const key = await idb.outbox.add(this.db, { ciphertext: encode(ct) });
+        this.outbox.set(key, body);
         this.emit();
         void this.flush();
-        return itemId;
     }
 
     flush(): Promise<void> {
@@ -112,45 +95,37 @@ export class Vault {
         return this.flushing;
     }
 
+    // Posts the outbox in order and removes each row only after the server has it.
     private async drain() {
-        const queue = (await idb.all<Pending>(this.db, "outbox")).sort((a, b) => a.version - b.version);
-        for (const p of queue) {
-            try {
-                const { seq } = await api<{ seq: number }>("POST", "/items", {
-                    item_id: p.item_id,
-                    version: p.version,
-                    ciphertext: p.ciphertext,
-                });
-                await idb.put(this.db, "rows", { seq, item_id: p.item_id, version: p.version, ciphertext: p.ciphertext });
-            } catch (e) {
-                if (!(e instanceof ApiError && e.code === "conflict")) throw e;
-                const mine = await this.decrypt(p);
-                await idb.del(this.db, "outbox", p.key);
-                this.pending--;
-                await this.sync();
-                if (mine) await this.save(mine.id, mine.body);
-                continue;
-            }
-            await idb.del(this.db, "outbox", p.key);
-            this.pending--;
+        const entries = await idb.outbox.entries(this.db);
+        const queued = new Set(entries.map(([key]) => key));
+        for (const [key, body] of this.outbox) if (!queued.has(key)) this.posted(key, body); // another tab sent it
+        for (const [key, row] of entries) {
+            await api<void>("POST", "/items", row);
+            await idb.outbox.remove(this.db, key);
+            this.posted(key, this.outbox.get(key) ?? null);
             this.error = null;
             this.emit();
         }
+        if (entries.length) await this.sync();
     }
 
-    private async decrypt(row: Pick<Row, "item_id" | "version" | "ciphertext">): Promise<Entry | null> {
+    private posted(key: number, body: Body | null) {
+        this.outbox.delete(key);
+        this.sent.push(body);
+    }
+
+    private async decrypt(row: Row): Promise<Body | null> {
         try {
-            const aad = itemAad(this.keys.userId, row.item_id, row.version);
-            const body = parseBody(await openItem(this.keys.dek, aad, decode(row.ciphertext)));
-            return body && { id: row.item_id, version: row.version, body };
+            return parseBody(await openItem(this.keys.dek, itemAad(this.keys.userId), decode(row.ciphertext)));
         } catch {
             return null;
         }
     }
 
-    private async absorb(rows: Pick<Row, "item_id" | "version" | "ciphertext">[]) {
-        const opened = (await Promise.all(rows.map((r) => this.decrypt(r)))).filter((e) => e !== null);
-        this.entries = fold([...this.entries.values(), ...opened]);
+    // Decrypts in parallel, applies in order.
+    private async absorb(rows: readonly Row[]) {
+        for (const body of await Promise.all(rows.map((r) => this.decrypt(r)))) if (body) apply(this.base, body);
     }
 
     private fail(e: unknown) {
@@ -159,13 +134,11 @@ export class Vault {
     }
 
     private emit() {
-        const all = [...this.entries.values()];
+        this.view = overlay(this.base, [...this.sent, ...this.outbox.values()]);
         this.snapshot = {
-            accounts: all.filter((e): e is Entry<Account> => e.body.type === "account"),
-            aliases: all
-                .filter((e): e is Entry<Alias> => e.body.type === "alias")
-                .sort((a, b) => b.body.created - a.body.created),
-            pending: this.pending,
+            accounts: this.view.accounts,
+            aliases: [...this.view.aliases.values()].sort((a, b) => b.created - a.created),
+            pending: this.outbox.size,
             error: this.error,
         };
         for (const l of this.listeners) l();

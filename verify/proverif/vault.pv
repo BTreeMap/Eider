@@ -1,0 +1,65 @@
+(* Vault confidentiality and integrity against the server itself.
+
+   The attacker is the server and everything in front of it: it holds the
+   passkey public keys, every wrapped DEK and every stored row, sees all
+   traffic, picks every challenge, and hands the browser any wrapped DEK it
+   likes at unlock. The browser, its JavaScript and the authenticators are
+   honest (malicious JavaScript is outside the model).
+
+   Alice has two passkeys from different providers. Each derives its KEK from
+   its own PRF output, which only ever reaches her browser; both wrap the same
+   DEK. Items are AES-GCM under the DEK with her user id as AAD.
+
+   An item has two parts. The relay part (a Duck access token, an alias
+   address, a status flag) passes through the server whenever the relay is
+   used, and its value comes from the server's relay answers, so it is public
+   here and chosen by the attacker for new items. The private part (label,
+   notes, archive flag, creation time) never leaves the browser.
+
+   Proved: the DEK and every private part stay secret, and every item the
+   browser accepts is one it sealed. Not covered: a malicious server can feed
+   wrong relay values into new items (its own Duck token at sign-in), and it
+   can withhold rows or serve old ones again, rolling an identity back.
+
+   leak_provider = true hands the attacker the second provider's PRF secret:
+   the vault is then expected to fall, since every passkey opens the same DEK. *)
+
+free alice: bitstring.
+free dek: key [private].
+free stored_relay: bitstring.
+free stored: bitstring [private].     (* private part of an item saved before *)
+free later: bitstring [private].      (* private part of an item saved after an unlock *)
+
+letfun leak_provider = false.
+
+event Sealed(bitstring).
+event Accepted(bitstring).
+
+(* Assertions are public; PRF output never leaves the authenticator-browser pair. *)
+let Authenticator(sk: skey) = ! in(c, chal: bitstring); out(c, sign(sk, (rp, chal))).
+
+(* Unlock: the server sends a wrapped DEK; the browser saves a new item, whose relay part
+   the server supplies, with what it unwraps, and reads whatever rows the server sends. *)
+let Unlock(kek: key) =
+    ! in(c, w: bitstring);
+    let d = unwrap(kek, w) in
+    ( (in(c, r: bitstring); event Sealed((r, later)); out(c, senc(d, alice, (r, later))))
+    | ! in(c, x: bitstring); let m = sdec(d, alice, x) in event Accepted(m) ).
+
+query attacker(dek).
+query attacker(stored).
+query attacker(later).
+query m: bitstring; event(Accepted(m)) ==> event(Sealed(m)).
+
+process
+    new prf1: key; new sk1: skey;
+    new prf2: key; new sk2: skey;
+    let kek1 = hkdf(prf(prf1, prf_salt), kek_info) in
+    let kek2 = hkdf(prf(prf2, prf_salt), kek_info) in
+    out(c, (pk(sk1), pk(sk2)));
+    out(c, wrap(kek1, dek));           (* registration *)
+    out(c, wrap(kek2, dek));           (* second passkey, same DEK *)
+    event Sealed((stored_relay, stored));
+    out(c, senc(dek, alice, (stored_relay, stored)));
+    ( Authenticator(sk1) | Authenticator(sk2) | Unlock(kek1) | Unlock(kek2)
+    | if leak_provider then out(c, prf2) )

@@ -1,23 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke/core";
-import { base32, decode, encode, unbase32 } from "./b64.ts";
-import {
-    itemAad,
-    kekFromPrf,
-    newDek,
-    openItem,
-    parseRecoveryCode,
-    random,
-    recoveryCode,
-    recoveryKeys,
-    sealItem,
-    unwrapDek,
-    wrapDek,
-} from "./crypto.ts";
+import { decode, encode } from "./b64.ts";
+import { random } from "./crypto.ts";
 import { openReply, seal } from "./seal.ts";
 import { replyAddress } from "./compose.ts";
-import { fold, keepsFixedFields, type Alias } from "./vault.ts";
+import { address, apply, emptyState, keepsIdentity, overlay, parseBody, signedIn, username, type Alias } from "./vault.ts";
 
 test("base64url round trip", () => {
     for (const n of [0, 1, 2, 3, 31, 32, 33]) {
@@ -25,38 +13,6 @@ test("base64url round trip", () => {
         assert.deepEqual(decode(encode(bytes)), bytes);
         assert.doesNotMatch(encode(bytes), /[+/=]/);
     }
-});
-
-test("base32 round trip", () => {
-    const bytes = random(32);
-    assert.deepEqual(unbase32(base32(bytes)), bytes);
-    assert.equal(unbase32("not*base32"), null);
-});
-
-test("dek wraps under prf kek and opens items bound to aad", async () => {
-    const kek = await kekFromPrf(random(32));
-    const dek = await newDek();
-    const opened = await unwrapDek(await wrapDek(dek, kek), kek);
-    const aad = itemAad("u", "i", 1);
-    const ct = await sealItem(dek, aad, '{"a":1}');
-    assert.equal(ct.length, 12 + 512 + 16);
-    assert.equal(await openItem(opened, aad, ct), '{"a":1}');
-    await assert.rejects(openItem(opened, itemAad("u", "i", 2), ct));
-    await assert.rejects(unwrapDek(await wrapDek(dek, kek), await kekFromPrf(random(32))));
-});
-
-test("recovery code carries user id and secret", async () => {
-    const user = "0f8fad5b-d9cb-469f-a165-70867728950e";
-    const secret = random(16);
-    const code = recoveryCode(user, secret);
-    assert.match(code, /^([A-Z2-7]{4}-)+[A-Z2-7]{1,4}$/);
-    const parsed = parseRecoveryCode(code.toLowerCase());
-    assert.equal(parsed?.userId, user);
-    assert.deepEqual(parsed?.secret, secret);
-    assert.equal(parseRecoveryCode("AAAA"), null);
-    const a = await recoveryKeys(secret);
-    const b = await recoveryKeys(secret);
-    assert.deepEqual(a.auth, b.auth);
 });
 
 test("sealed fields open with the server's construction", async () => {
@@ -99,27 +55,61 @@ test("reply address", () => {
 
 const alias = (over: Partial<Alias> = {}): Alias => ({
     type: "alias",
-    address: "a@duck.com",
-    account: "acc",
+    address: address("quiet-river")!,
+    account: username("alice")!,
     created: 1,
     label: "",
     notes: "",
     active: null,
-    checked: null,
     ...over,
 });
 
-test("fold keeps the highest version", () => {
-    const m = fold([
-        { id: "x", version: 1, body: alias({ label: "one" }) },
-        { id: "x", version: 3, body: alias({ label: "three" }) },
-        { id: "x", version: 2, body: alias({ label: "two" }) },
-    ]);
-    assert.equal((m.get("x")?.body as Alias).label, "three");
+test("usernames and addresses are normalized and validated", () => {
+    assert.equal(username(" Alice@duck.com "), "alice");
+    assert.equal(username("al-ice"), null);
+    assert.equal(address("Quiet-River"), "quiet-river@duck.com");
+    assert.equal(address("quiet-river@duck.com"), "quiet-river@duck.com");
+    assert.equal(address("bad local"), null);
 });
 
-test("aliases keep their address forever", () => {
-    assert.ok(keepsFixedFields(alias(), alias({ label: "new", active: false })));
-    assert.ok(!keepsFixedFields(alias(), alias({ address: "b@duck.com" })));
-    assert.ok(!keepsFixedFields(alias(), alias({ account: "other" })));
+test("the newest row per identity wins", () => {
+    const s = emptyState();
+    apply(s, alias({ label: "one" }));
+    apply(s, alias({ address: address("other")! }));
+    apply(s, alias({ label: "two" }));
+    assert.equal(s.aliases.size, 2);
+    assert.equal(s.aliases.get(address("quiet-river")!)!.label, "two");
+});
+
+test("pending edits win over server rows without changing them", () => {
+    const base = emptyState();
+    apply(base, alias({ label: "server" }));
+    const view = overlay(base, [null, alias({ label: "pending" }), alias({ address: address("new")! })]);
+    assert.equal(view.aliases.get(address("quiet-river")!)!.label, "pending");
+    assert.equal(view.aliases.size, 2);
+    assert.equal(base.aliases.get(address("quiet-river")!)!.label, "server");
+    assert.equal(base.aliases.size, 1);
+});
+
+test("an alias keeps its account and creation time", () => {
+    assert.ok(keepsIdentity(alias(), alias({ label: "new", active: false })));
+    assert.ok(!keepsIdentity(alias(), alias({ account: username("bob")! })));
+    assert.ok(!keepsIdentity(alias(), alias({ created: 2 })));
+});
+
+test("signing in again refreshes credentials and keeps label and archive flag", () => {
+    const fresh = { username: username("alice")!, token: "t2", email: "a@b.c" };
+    assert.deepEqual(signedIn(undefined, fresh), { type: "account", label: "alice", archived: false, ...fresh });
+    const prev = { ...signedIn(undefined, { ...fresh, token: "t1" }), label: "Work", archived: true };
+    assert.deepEqual(signedIn(prev, fresh), { ...prev, token: "t2" });
+});
+
+test("parseBody accepts only well-formed bodies", () => {
+    const a = alias({ label: "x" });
+    assert.deepEqual(parseBody(JSON.stringify({ ...a, extra: 1 })), a);
+    assert.equal(parseBody(JSON.stringify({ ...a, address: "Quiet-River@duck.com" })), null);
+    assert.equal(parseBody(JSON.stringify({ ...a, created: "1" })), null);
+    assert.equal(parseBody(JSON.stringify({ type: "account", username: "alice", token: "t", email: "", label: "" })), null);
+    assert.equal(parseBody("null"), null);
+    assert.equal(parseBody("{"), null);
 });

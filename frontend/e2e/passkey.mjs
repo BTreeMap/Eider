@@ -32,38 +32,69 @@ await page.goto(BASE);
 await page.getByRole("button", { name: "Use an invite" }).click();
 await page.getByLabel("Invite").fill(invite);
 await page.getByRole("button", { name: "Continue with passkey" }).click();
-const code = (await page.locator("code").textContent({ timeout: 15000 })).trim();
-step(`registered, recovery code ${code.slice(0, 9)}…`);
-await page.getByRole("button", { name: "I saved it" }).click();
-await page.getByText("Add a Duck account first").waitFor();
-step("unlocked with empty vault");
+await page.getByText("No Duck account yet").waitFor({ timeout: 15000 });
+step("registered and unlocked with empty vault");
 
-await page.getByRole("button", { name: "Add account" }).click();
+await page.getByRole("button", { name: "Sign in to a Duck account" }).click();
 await page.getByLabel("Duck address").fill("alice@duck.com");
 await page.getByRole("button", { name: "Use an access token" }).click();
 await page.getByLabel("Access token").fill("tok-123");
-await page.getByRole("button", { name: "Add account" }).click();
-await page.getByText("alice@duck.com").waitFor();
+await page.getByRole("button", { name: "Sign in", exact: true }).click();
+await page.getByRole("button", { name: "Generate private address" }).waitFor();
 await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
+await page.getByRole("button", { name: "Accounts" }).click();
+await page.getByText("alice@duck.com").waitFor();
 step("account saved and synced");
 
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Lock" }).click();
-await page.getByRole("button", { name: "Sign in with passkey" }).click();
+await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
-step("signed in again; account decrypted from server");
+step("unlocked again; account decrypted from server");
 
 await page.reload();
-await page.getByRole("button", { name: "Sign in with passkey" }).click();
+await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
-step("fresh page load signs in and syncs");
+step("fresh page load unlocks and syncs");
+
+// An edit appends a newer row for the same item; after a reload the newest row must win.
+for (const label of ["first label", "second label"]) {
+    await page.getByLabel("Label for alice").fill(label);
+    await page.getByLabel("Label for alice").blur();
+    await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
+}
+await page.reload();
+await page.getByRole("button", { name: "Unlock with passkey" }).click();
+await page.getByRole("button", { name: "Accounts" }).click();
+const label = await page.getByLabel("Label for alice").inputValue({ timeout: 15000 });
+if (label !== "second label") throw new Error(`newest edit lost after reload: ${label}`);
+step("edits append rows and the newest wins after reload");
+
+// Signing in to a known account refreshes its token in place: one account, label kept.
+await page.getByRole("button", { name: "Sign in to a Duck account" }).click();
+await page.getByLabel("Duck address").fill("alice@duck.com");
+await page.getByRole("button", { name: "Use an access token" }).click();
+await page.getByLabel("Access token").fill("tok-456");
+await page.getByRole("button", { name: "Sign in", exact: true }).click();
+await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
+if ((await page.getByText("alice@duck.com").count()) !== 1) throw new Error("signing in again duplicated the account");
+if ((await page.getByLabel("Label for alice").inputValue()) !== "second label") throw new Error("signing in again lost the label");
+step("signing in to a known account updates it in place");
+
+// The session is still fresh from sign-in, so answer the first passkey change with reauth,
+// as the server would after two minutes, to drive the confirmation path (a sign-in bound to this user).
+let confirms = 0;
+page.on("requestfinished", (r) => r.url().endsWith("/api/v1/login/finish") && r.postData()?.includes('"user_id"') && confirms++);
+const reauthOnce = (pattern) =>
+    page.route(pattern, (route) => route.fulfill({ status: 401, json: { error: "reauth" } }), { times: 1 });
 
 // An idle virtual key with no credential would answer the confirmation prompt and abort it,
 // so the second key starts responding only once the first has confirmed.
 const second = await authenticator({ transport: "usb", automaticPresenceSimulation: false });
-await page.route("**/api/v1/confirm/finish", async (route) => {
+await reauthOnce("**/api/v1/register/start");
+await page.route("**/api/v1/login/finish", async (route) => {
     await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: true });
     await route.continue();
 });
@@ -71,33 +102,59 @@ await page.route("**/api/v1/confirm/finish", async (route) => {
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Add a passkey" }).click();
 await page.getByRole("button", { name: "Revoke" }).first().waitFor({ timeout: 15000 });
+if (confirms !== 1) throw new Error(`expected one confirmation, saw ${confirms}`);
 step("second passkey added after confirming with the first");
 await page.unrouteAll();
 
+// A label changes nothing about access, so renaming needs no confirmation.
+const passkeyLabel = page.getByLabel(/^Label for passkey/).first();
+await passkeyLabel.fill("  Laptop ");
+await passkeyLabel.blur();
+await page.getByLabel("Label for passkey Laptop").waitFor({ timeout: 15000 });
+if (confirms !== 1) throw new Error("renaming a passkey asked for confirmation");
+step("passkey renamed with the ordinary session");
+
+const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download aliases" }).click()]);
+if (!/^eider-aliases-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename())) throw new Error(`export name: ${download.suggestedFilename()}`);
+const chunks = [];
+for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+const csv = Buffer.concat(chunks).toString("utf8");
+if (csv !== "\uFEFFaddress,account,label,notes,created,status\r\n") throw new Error(`export content: ${JSON.stringify(csv)}`);
+step("aliases export as a CSV file");
+
 await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first.authenticatorId });
 await page.getByRole("button", { name: "Lock" }).click();
-await page.getByRole("button", { name: "Sign in with passkey" }).click();
+await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("second passkey unlocks the same vault");
 
+// Giving up on a confirmation (here: never answering, so the prompt times out) must leave the
+// session and the unlocked vault as they were.
+await reauthOnce("**/api/v1/credentials/*/revoke");
+await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: false });
+await page.getByRole("button", { name: "Settings" }).click();
+page.once("dialog", (d) => d.accept());
+await page.getByRole("button", { name: "Revoke" }).first().click();
+await page.getByRole("alert").waitFor({ timeout: 45000 });
+if (confirms !== 1) throw new Error("a cancelled confirmation must not complete");
+const status = await page.evaluate(async () => (await fetch("/api/v1/credentials")).status);
+if (status !== 200) throw new Error(`session lost after cancelling: ${status}`);
+await page.getByRole("button", { name: "Accounts" }).click();
+await page.getByText("alice@duck.com").waitFor();
+await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: true });
+step("cancelled confirmation keeps the session and the unlocked vault");
+
+await reauthOnce("**/api/v1/credentials/*/revoke");
 page.once("dialog", (d) => d.accept());
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Revoke" }).first().click();
 await page.getByText("revoked").waitFor({ timeout: 15000 });
 if (await page.getByRole("button", { name: "Revoke" }).count()) throw new Error("last passkey still revocable");
+await page.getByText("This is your only passkey").waitFor();
+await page.unrouteAll();
+if (confirms !== 2) throw new Error(`expected two confirmations, saw ${confirms}`);
 step("first passkey revoked after confirming with the second");
-
-await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: second.authenticatorId });
-await authenticator();
-await page.getByRole("button", { name: "Settings" }).click();
-await page.getByRole("button", { name: "Lock" }).click();
-await page.getByRole("button", { name: "Lost your passkeys?" }).click();
-await page.getByLabel("Recovery code").fill(code);
-await page.getByRole("button", { name: "Continue with passkey" }).click();
-await page.getByRole("button", { name: "Accounts" }).click();
-await page.getByText("alice@duck.com").waitFor({ timeout: 15000 });
-step("recovery code enrolled a new passkey and opened the vault");
 
 await browser.close();
 console.log("E2E OK");

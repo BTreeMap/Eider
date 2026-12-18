@@ -4,7 +4,6 @@ use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use super::{ApiError, Session};
 use crate::app::App;
@@ -27,7 +26,6 @@ pub struct PageQuery {
 pub struct PageBody {
     items: Vec<Item>,
     cursor: String,
-    has_more: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     total: Option<i64>,
 }
@@ -52,37 +50,24 @@ pub async fn page(
     Ok(Json(PageBody {
         cursor: app.keys.cursor.sign(&Cursor { seq }),
         items: page.items,
-        has_more: page.has_more,
         total: page.total,
     }))
 }
 
 #[derive(Deserialize)]
 pub struct PutItem {
-    item_id: Uuid,
-    version: i32,
     #[serde(with = "crate::b64")]
     ciphertext: Vec<u8>,
-}
-
-#[derive(Serialize)]
-pub struct Put {
-    seq: i64,
 }
 
 pub async fn put(
     State(app): State<Arc<App>>,
     Session(user): Session,
     Json(req): Json<PutItem>,
-) -> Result<(StatusCode, Json<Put>), ApiError> {
-    if req.version < 1 {
-        return Err(ApiError::BadRequest("version"));
-    }
+) -> Result<StatusCode, ApiError> {
     if req.ciphertext.is_empty() || req.ciphertext.len() > MAX_CIPHERTEXT_LEN {
         return Err(ApiError::BadRequest("ciphertext"));
     }
-    let seq = items::put(&app.db, user, req.item_id, req.version, &req.ciphertext)
-        .await?
-        .ok_or(ApiError::Conflict)?;
-    Ok((StatusCode::CREATED, Json(Put { seq })))
+    items::append(&app.db, user, &req.ciphertext).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

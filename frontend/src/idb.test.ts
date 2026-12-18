@@ -1,0 +1,75 @@
+import "fake-indexeddb/auto";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as idb from "./idb.ts";
+import { randomSchedules, row, seqs } from "./lib/fake.ts";
+import type { Replica } from "./lib/sync.ts";
+
+let n = 0;
+const fresh = () => `test-${n++}`;
+
+// Checks after every append that the replica holds no row twice and stays in order.
+function ordered(r: Replica): Replica {
+    return {
+        load: () => r.load(),
+        reset: () => r.reset(),
+        append: async (from, rows, cursor) => {
+            const head = await r.append(from, rows, cursor);
+            const s = seqs((await r.load()).rows);
+            for (let i = 1; i < s.length; i++) assert.ok(s[i - 1] < s[i], `replica out of order: ${s}`);
+            return head;
+        },
+    };
+}
+
+test("append commits only against the current head", async () => {
+    const r = idb.replica(await idb.open(fresh()));
+    const empty = await r.load();
+    assert.deepEqual(empty.rows, []);
+    assert.equal(empty.head.cursor, null);
+    const h1 = await r.append(empty.head, [row(1), row(2)], "2");
+    assert.ok(h1);
+    assert.equal(h1.cursor, "2");
+    assert.equal(await r.append(empty.head, [row(3)], "3"), null, "a stale head writes nothing");
+    const after = await r.load();
+    assert.deepEqual(seqs(after.rows), [1, 2]);
+    assert.deepEqual(after.head, h1);
+});
+
+test("reset clears rows and invalidates every older head", async () => {
+    const r = idb.replica(await idb.open(fresh()));
+    const h1 = await r.append((await r.load()).head, [row(1)], "1");
+    assert.ok(h1);
+    const h2 = await r.reset();
+    assert.equal(h2.cursor, null);
+    assert.notEqual(h2.tag, h1.tag);
+    assert.equal(await r.append(h1, [row(2)], "2"), null);
+    assert.deepEqual((await r.load()).rows, []);
+});
+
+test("two handles on one database see each other's writes", async () => {
+    const name = fresh();
+    const a = idb.replica(await idb.open(name));
+    const b = idb.replica(await idb.open(name));
+    const head = (await a.load()).head;
+    const [ra, rb] = await Promise.all([a.append(head, [row(1)], "1"), b.append(head, [row(1)], "1")]);
+    assert.equal([ra, rb].filter(Boolean).length, 1, "exactly one tab wins the same page");
+    assert.deepEqual(seqs((await b.load()).rows), [1]);
+});
+
+test("outbox keeps insertion order and removes by key", async () => {
+    const db = await idb.open(fresh());
+    const keys = [];
+    for (const s of [3, 1, 2]) keys.push(await idb.outbox.add(db, row(s)));
+    await idb.outbox.remove(db, keys[1]);
+    const entries = await idb.outbox.entries(db);
+    assert.deepEqual(entries.map(([k]) => k), [keys[0], keys[2]]);
+    assert.deepEqual(seqs(entries.map(([, r]) => r)), [3, 2]);
+});
+
+test("random schedules over IndexedDB keep every invariant", async () => {
+    await randomSchedules(100, async () => {
+        const name = fresh();
+        return [ordered(idb.replica(await idb.open(name))), ordered(idb.replica(await idb.open(name)))];
+    });
+});

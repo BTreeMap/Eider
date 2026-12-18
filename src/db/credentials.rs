@@ -1,19 +1,37 @@
 use serde::Serialize;
 use sqlx::types::Json;
-use sqlx::{FromRow, PgConnection, PgPool};
+use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 use webauthn_rs::prelude::Passkey;
 
+use crate::auth::UserId;
+
 pub struct NewCredential<'a> {
-    pub user_id: Uuid,
+    pub user: UserId,
     pub passkey: &'a Passkey,
     pub wrapped_dek: &'a [u8],
     pub label: &'a str,
 }
 
+// Only this module builds an Active, from the row, so its owner is the row's owner.
 pub struct Active {
-    pub passkey: Passkey,
-    pub wrapped_dek: Vec<u8>,
+    user_id: Uuid,
+    passkey: Passkey,
+    wrapped_dek: Vec<u8>,
+}
+
+impl Active {
+    pub fn user_id(&self) -> Uuid {
+        self.user_id
+    }
+
+    pub fn passkey(&self) -> &Passkey {
+        &self.passkey
+    }
+
+    pub fn into_wrapped_dek(self) -> Vec<u8> {
+        self.wrapped_dek
+    }
 }
 
 #[derive(Serialize, FromRow)]
@@ -25,16 +43,16 @@ pub struct Listed {
     pub revoked_ms: Option<i64>,
 }
 
-pub async fn insert(conn: &mut PgConnection, c: NewCredential<'_>) -> Result<(), sqlx::Error> {
+pub async fn insert(pool: &PgPool, c: NewCredential<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO credentials (id, user_id, passkey, wrapped_dek, label) VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(c.passkey.cred_id().as_slice())
-    .bind(c.user_id)
+    .bind(c.user.uuid())
     .bind(Json(c.passkey))
     .bind(c.wrapped_dek)
     .bind(c.label)
-    .execute(conn)
+    .execute(pool)
     .await?;
     Ok(())
 }
@@ -52,38 +70,50 @@ pub async fn active(
     .fetch_optional(pool)
     .await?;
     Ok(row.map(|(Json(passkey), wrapped_dek)| Active {
+        user_id,
         passkey,
         wrapped_dek,
     }))
 }
 
-pub async fn active_passkeys(pool: &PgPool, user_id: Uuid) -> Result<Vec<Passkey>, sqlx::Error> {
+pub async fn active_passkeys(pool: &PgPool, user: UserId) -> Result<Vec<Passkey>, sqlx::Error> {
     let rows: Vec<Json<Passkey>> = sqlx::query_scalar(
         "SELECT passkey FROM credentials WHERE user_id = $1 AND revoked_at IS NULL",
     )
-    .bind(user_id)
+    .bind(user.uuid())
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().map(|Json(p)| p).collect())
 }
 
-pub async fn active_ids(pool: &PgPool, user_id: Uuid) -> Result<Vec<Vec<u8>>, sqlx::Error> {
-    sqlx::query_scalar("SELECT id FROM credentials WHERE user_id = $1 AND revoked_at IS NULL")
-        .bind(user_id)
-        .fetch_all(pool)
-        .await
-}
-
-pub async fn list(pool: &PgPool, user_id: Uuid) -> Result<Vec<Listed>, sqlx::Error> {
+pub async fn list(pool: &PgPool, user: UserId) -> Result<Vec<Listed>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, label,
                 (extract(epoch FROM created_at) * 1000)::bigint AS created_ms,
                 (extract(epoch FROM revoked_at) * 1000)::bigint AS revoked_ms
          FROM credentials WHERE user_id = $1 ORDER BY created_at",
     )
-    .bind(user_id)
+    .bind(user.uuid())
     .fetch_all(pool)
     .await
+}
+
+// Only an active passkey is renamed; the row lock this takes leaves the revoke CTE's active set unchanged.
+pub async fn rename(
+    pool: &PgPool,
+    user: UserId,
+    id: &[u8],
+    label: &str,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE credentials SET label = $3 WHERE id = $2 AND user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user.uuid())
+    .bind(id)
+    .bind(label)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 pub enum Revoked {
@@ -94,7 +124,7 @@ pub enum Revoked {
 
 // Locking the user's active rows serialises concurrent revokes; without it two can each see the other
 // still active and both succeed. NO KEY UPDATE is the lock the UPDATE itself takes.
-pub async fn revoke(pool: &PgPool, user_id: Uuid, id: &[u8]) -> Result<Revoked, sqlx::Error> {
+pub async fn revoke(pool: &PgPool, user: UserId, id: &[u8]) -> Result<Revoked, sqlx::Error> {
     let (found, done): (bool, bool) = sqlx::query_as(
         "WITH active AS (
              SELECT id FROM credentials WHERE user_id = $1 AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE
@@ -105,7 +135,7 @@ pub async fn revoke(pool: &PgPool, user_id: Uuid, id: &[u8]) -> Result<Revoked, 
          )
          SELECT EXISTS (SELECT 1 FROM active WHERE id = $2), EXISTS (SELECT 1 FROM revoked)",
     )
-    .bind(user_id)
+    .bind(user.uuid())
     .bind(id)
     .fetch_one(pool)
     .await?;

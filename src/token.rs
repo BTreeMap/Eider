@@ -32,8 +32,7 @@ impl MacKey {
 
     pub fn verify<T: DeserializeOwned>(&self, token: &str) -> Option<T> {
         let bytes = URL_SAFE_NO_PAD.decode(token).ok()?;
-        let split = bytes.len().checked_sub(TAG_LEN)?;
-        let (body, tag) = bytes.split_at(split);
+        let (body, tag) = split_tag(&bytes)?;
         if !bool::from(self.tag(body).ct_eq(tag)) {
             return None;
         }
@@ -41,13 +40,16 @@ impl MacKey {
     }
 
     pub fn issue<T: Serialize>(&self, claims: &T, ttl: Duration) -> String {
-        let exp = now_ms() + u64::try_from(ttl.as_millis()).expect("ttl fits u64");
-        self.sign(&Expiring { exp, claims })
+        let ttl = u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX);
+        self.sign(&Expiring {
+            exp: expiry(now_ms(), ttl),
+            claims,
+        })
     }
 
     pub fn accept<T: DeserializeOwned>(&self, token: &str) -> Option<T> {
         let Expiring { exp, claims } = self.verify(token)?;
-        (now_ms() <= exp).then_some(claims)
+        live(exp, now_ms()).then_some(claims)
     }
 
     fn tag(&self, body: &[u8]) -> [u8; TAG_LEN] {
@@ -56,6 +58,20 @@ impl MacKey {
         tag.copy_from_slice(&hash.as_bytes()[..TAG_LEN]);
         tag
     }
+}
+
+// body ‖ tag, with the tag the last TAG_LEN bytes; shorter input has no tag.
+fn split_tag(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let split = bytes.len().checked_sub(TAG_LEN)?;
+    Some(bytes.split_at(split))
+}
+
+const fn expiry(now: u64, ttl: u64) -> u64 {
+    now.saturating_add(ttl)
+}
+
+const fn live(exp: u64, now: u64) -> bool {
+    now <= exp
 }
 
 pub fn now_ms() -> u64 {
@@ -112,5 +128,39 @@ mod tests {
             claims: 7u32,
         });
         assert_eq!(k.accept::<u32>(&stale), None);
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    // Splitting never panics, keeps every byte, and yields a full tag exactly when one fits.
+    #[kani::proof]
+    #[kani::unwind(40)]
+    fn split_tag_partitions() {
+        let bytes: [u8; 32] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 32);
+        let input = &bytes[..len];
+        kani::cover!(len == TAG_LEN, "an empty body with a tag");
+        match split_tag(input) {
+            None => assert!(len < TAG_LEN),
+            Some((body, tag)) => {
+                assert_eq!(tag.len(), TAG_LEN);
+                assert_eq!(body.len() + tag.len(), len);
+                assert!(body.iter().chain(tag).eq(input.iter()));
+            }
+        }
+    }
+
+    // A token issued at time t with lifetime ttl is accepted exactly during [t, t + ttl],
+    // with no overflow near u64::MAX.
+    #[kani::proof]
+    fn tokens_live_for_their_ttl() {
+        let (issued, ttl, now): (u64, u64, u64) = (kani::any(), kani::any(), kani::any());
+        kani::assume(issued <= now);
+        let spec = (now as u128) <= (issued as u128) + (ttl as u128);
+        assert_eq!(live(expiry(issued, ttl), now), spec);
     }
 }

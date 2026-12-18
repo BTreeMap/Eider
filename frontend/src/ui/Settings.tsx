@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
+import { aliasesCsv } from "../lib/export.ts";
 import * as session from "../session.ts";
 import type { Vault } from "../vault.ts";
 import { Button, Card, Notice } from "./kit.tsx";
 import { useAction } from "./useAction.ts";
+
+const MAX_LABEL = 64; // MAX_LABEL_LEN in src/api/auth.rs
 
 interface Credential {
     id: string;
@@ -12,7 +15,7 @@ interface Credential {
     revoked_ms: number | null;
 }
 
-export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: () => void; onSignOut: () => void }) {
+export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }) {
     const [creds, setCreds] = useState<Credential[] | null>(null);
     const [version, setVersion] = useState(0);
     const { busy, error, run } = useAction();
@@ -36,9 +39,27 @@ export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: (
                 <ul className="divide-y divide-line">
                     {creds?.map((c) => (
                         <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                            <span>
-                                <span className="block">{c.label}</span>
-                                <span className="block text-sm text-muted">
+                            <span className="grid">
+                                {c.revoked_ms === null ? (
+                                    <input
+                                        aria-label={`Label for passkey ${c.label}`}
+                                        defaultValue={c.label}
+                                        maxLength={MAX_LABEL}
+                                        onBlur={(e) => {
+                                            const label = e.target.value.trim();
+                                            if (!label) e.target.value = c.label;
+                                            else if (label !== c.label)
+                                                void run(async () => {
+                                                    await session.renamePasskey(c.id, label);
+                                                    refresh();
+                                                });
+                                        }}
+                                        className="rounded-md bg-transparent px-1 outline-none focus:bg-white/5"
+                                    />
+                                ) : (
+                                    <span className="px-1">{c.label}</span>
+                                )}
+                                <span className="block px-1 text-sm text-muted">
                                     Added {new Date(c.created_ms).toLocaleDateString()}
                                     {c.revoked_ms !== null && ` · revoked ${new Date(c.revoked_ms).toLocaleDateString()}`}
                                 </span>
@@ -50,7 +71,7 @@ export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: (
                                     onClick={() => {
                                         if (!confirm(`Revoke "${c.label}"? It will no longer unlock Eider.`)) return;
                                         void run(async () => {
-                                            await session.revokePasskey(c.id);
+                                            await session.revokePasskey(vault.keys, c.id);
                                             refresh();
                                         });
                                     }}
@@ -68,12 +89,34 @@ export function Settings({ vault, onLock, onSignOut }: { vault: Vault; onLock: (
                 })}>
                     Add a passkey
                 </Button>
-                {active === 1 && <Notice tone="info">Add a second passkey so losing one device does not lock you out.</Notice>}
+                {active === 1 && (
+                    <Notice tone="pending">
+                        This is your only passkey. If you lose it, nobody can open this vault. Add one from a second provider.
+                    </Notice>
+                )}
             </Card>
-            <Card className="flex flex-wrap gap-2">
-                <Button tone="quiet" onClick={onLock}>Lock</Button>
-                <Button tone="quiet" onClick={onSignOut}>Sign out</Button>
+            <Card className="grid gap-3">
+                <h2 className="text-lg font-medium tracking-tight">Export</h2>
+                <p className="text-sm text-muted">
+                    Download every alias as a CSV file, your own copy if you ever lose your passkeys. The file is not encrypted. Access tokens are left out.
+                </p>
+                <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases))}>Download aliases</Button>
             </Card>
+            <Button tone="quiet" onClick={onLock}>Lock</Button>
         </div>
     );
+}
+
+function download(name: string, text: string) {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); // Safari reads the URL after click returns
+}
+
+function localDate() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

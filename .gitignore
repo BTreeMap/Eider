@@ -5,3 +5,4 @@
 .env
 .env.*
 .DS_Store
+verify/tla2tools.jar

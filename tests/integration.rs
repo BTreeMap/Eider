@@ -21,8 +21,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use eider::app::{App, relay_limiter};
-use eider::auth::{Invite, SESSION_TTL, STEP_UP_TTL, StepUp, webauthn};
-use eider::db::users;
+use eider::auth::{CEREMONY_TTL, FRESH_TTL, Invite, UserId, session_for_tests, webauthn};
 use eider::ddg::Ddg;
 use eider::keys::Keys;
 use eider::token::now_ms;
@@ -76,19 +75,18 @@ impl Harness {
         Self { app, router }
     }
 
-    async fn user(&self) -> (Uuid, String) {
+    fn cookie(&self, user: Uuid, iat: u64) -> String {
+        let token = session_for_tests(&self.app.keys.session, user, iat);
+        format!("eider_session={token}")
+    }
+
+    fn user(&self) -> (Uuid, String) {
         let id = Uuid::new_v4();
-        let mut conn = self.app.db.acquire().await.unwrap();
-        let recovery = users::Recovery {
-            verifier: blake3::hash(b"recovery-auth-key").as_bytes().to_vec(),
-            wrapped_dek: vec![9; 40],
-        };
-        users::create(&mut conn, id, &recovery).await.unwrap();
-        let cookie = format!(
-            "eider_session={}",
-            self.app.keys.session.issue(&id, SESSION_TTL)
-        );
-        (id, cookie)
+        (id, self.cookie(id, now_ms()))
+    }
+
+    fn stale_cookie(&self, user: Uuid) -> String {
+        self.cookie(user, now_ms() - FRESH_TTL.as_millis() as u64 - 1)
     }
 
     async fn call(
@@ -148,96 +146,78 @@ impl Harness {
 #[tokio::test]
 async fn schema_is_append_only() {
     let h = Harness::new().await;
-    let (user, cookie) = h.user().await;
-    let item = Uuid::new_v4();
+    let (user, cookie) = h.user();
+    add_credential(&h, user, Uuid::new_v4().as_bytes()).await;
     let (s, _) = h
         .call(
             "POST",
             "/api/v1/items",
             Some(&cookie),
-            Some(json!({"item_id": item, "version": 1, "ciphertext": "AAAA"})),
+            Some(json!({"ciphertext": "AAAA"})),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(s, StatusCode::NO_CONTENT);
     for sql in [
-        "UPDATE items SET version = 2 WHERE user_id = $1",
+        "UPDATE items SET ciphertext = '\\x00' WHERE user_id = $1",
         "DELETE FROM items WHERE user_id = $1",
-        "DELETE FROM users WHERE id = $1",
+        "DELETE FROM credentials WHERE user_id = $1",
     ] {
         let err = sqlx::query(sql).bind(user).execute(&h.app.db).await;
         assert!(err.is_err(), "{sql} must fail");
     }
-    assert!(
-        sqlx::query("TRUNCATE items")
-            .execute(&h.app.db)
-            .await
-            .is_err()
-    );
+    for sql in ["TRUNCATE items", "TRUNCATE credentials"] {
+        let err = sqlx::query(sql).execute(&h.app.db).await;
+        assert!(err.is_err(), "{sql} must fail");
+    }
 }
 
 #[tokio::test]
-async fn items_version_chain() {
+async fn items_append_in_order() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user().await;
-    let item = Uuid::new_v4();
-    let put = |v: i32| json!({"item_id": item, "version": v, "ciphertext": "AQID"});
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(2)))
-            .await
-            .0,
-        StatusCode::CONFLICT
+    let (_, cookie) = h.user();
+    for ciphertext in ["AQ", "Ag", "Aw"] {
+        let body = json!({ "ciphertext": ciphertext });
+        let (s, _) = h
+            .call("POST", "/api/v1/items", Some(&cookie), Some(body))
+            .await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+    let empty = json!({ "ciphertext": "" });
+    let (s, _) = h
+        .call("POST", "/api/v1/items", Some(&cookie), Some(empty))
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    let (_, page) = h.call("GET", "/api/v1/items", Some(&cookie), None).await;
+    let rows = page["items"].as_array().unwrap();
+    let order: Vec<_> = rows.iter().map(|r| r["ciphertext"].clone()).collect();
+    assert_eq!(order, [json!("AQ"), json!("Ag"), json!("Aw")]);
+    assert!(
+        rows.iter().all(|r| r.get("seq").is_none()),
+        "seq stays server-side"
     );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(1)))
-            .await
-            .0,
-        StatusCode::CREATED
-    );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(1)))
-            .await
-            .0,
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(2)))
-            .await
-            .0,
-        StatusCode::CREATED
-    );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(4)))
-            .await
-            .0,
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        h.call("POST", "/api/v1/items", Some(&cookie), Some(put(0)))
-            .await
-            .0,
-        StatusCode::BAD_REQUEST
-    );
+    assert_eq!(page["total"], json!(3));
 }
 
 #[tokio::test]
 async fn items_sync_pages_and_total() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user().await;
-    let (_, other) = h.user().await;
+    let (_, cookie) = h.user();
+    let (_, other) = h.user();
     for _ in 0..450 {
-        let body = json!({"item_id": Uuid::new_v4(), "version": 1, "ciphertext": "AQID"});
+        let body = json!({"ciphertext": "AQID"});
         assert_eq!(
             h.call("POST", "/api/v1/items", Some(&cookie), Some(body))
                 .await
                 .0,
-            StatusCode::CREATED
+            StatusCode::NO_CONTENT
         );
     }
     h.call(
         "POST",
         "/api/v1/items",
         Some(&other),
-        Some(json!({"item_id": Uuid::new_v4(), "version": 1, "ciphertext": "AQID"})),
+        Some(json!({"ciphertext": "AQID"})),
     )
     .await;
 
@@ -248,11 +228,10 @@ async fn items_sync_pages_and_total() {
         assert_eq!(s, StatusCode::OK);
         seen += page["items"].as_array().unwrap().len();
         let cursor = page["cursor"].as_str().unwrap().to_owned();
-        if !page["has_more"].as_bool().unwrap() {
-            assert_eq!(page["total"], json!(450));
+        if let Some(total) = page.get("total") {
+            assert_eq!(total, &json!(450));
             break cursor;
         }
-        assert!(page.get("total").is_none());
         uri = format!("/api/v1/items?cursor={cursor}");
     };
     assert_eq!(seen, 450);
@@ -283,7 +262,7 @@ async fn auth_boundaries() {
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        h.call("GET", "/api/v1/me", Some("eider_session=forged"), None)
+        h.call("GET", "/api/v1/items", Some("eider_session=forged"), None)
             .await
             .0,
         StatusCode::UNAUTHORIZED
@@ -306,7 +285,8 @@ async fn auth_boundaries() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert!(body["options"]["publicKey"]["challenge"].is_string());
-    assert_eq!(body["options"]["publicKey"]["timeout"], json!(120_000));
+    let prompt = json!(CEREMONY_TTL.as_millis() as u64);
+    assert_eq!(body["options"]["publicKey"]["timeout"], prompt);
     assert!(body["ceremony"].is_string());
 
     let (s, body) = h
@@ -314,6 +294,7 @@ async fn auth_boundaries() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert!(body["options"]["publicKey"]["challenge"].is_string());
+    assert_eq!(body["options"]["publicKey"]["timeout"], prompt);
 
     let req = Request::builder()
         .method("POST")
@@ -324,28 +305,6 @@ async fn auth_boundaries() {
     assert_eq!(
         h.router.clone().oneshot(req).await.unwrap().status(),
         StatusCode::FORBIDDEN
-    );
-}
-
-#[tokio::test]
-async fn recovery_requires_key() {
-    let h = Harness::new().await;
-    let (user, _) = h.user().await;
-    let wrong = json!({"user_id": user, "auth_key": URL_SAFE_NO_PAD.encode(b"wrong")});
-    assert_eq!(
-        h.call("POST", "/api/v1/recover/start", None, Some(wrong))
-            .await
-            .0,
-        StatusCode::UNAUTHORIZED
-    );
-    let right = json!({"user_id": user, "auth_key": URL_SAFE_NO_PAD.encode(b"recovery-auth-key")});
-    let (s, body) = h
-        .call("POST", "/api/v1/recover/start", None, Some(right))
-        .await;
-    assert_eq!(s, StatusCode::OK);
-    assert_eq!(
-        body["recovery_wrapped_dek"],
-        json!(URL_SAFE_NO_PAD.encode([9u8; 40]))
     );
 }
 
@@ -396,7 +355,7 @@ fn open_reply(reply: &[u8; 32], sealed: &str) -> Value {
 #[tokio::test]
 async fn relay_round_trip() {
     let h = Harness::with_ddg(&mock_ddg().await).await;
-    let (_, cookie) = h.user().await;
+    let (_, cookie) = h.user();
     let c = Some(cookie.as_str());
 
     let (s, body) = h.call("GET", "/api/v1/seal-key", None, None).await;
@@ -492,7 +451,7 @@ async fn relay_round_trip() {
 #[tokio::test]
 async fn relay_rejects_bad_envelopes() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user().await;
+    let (_, cookie) = h.user();
     let c = Some(cookie.as_str());
 
     let (sealed, _) = h.seal(
@@ -589,26 +548,34 @@ async fn add_credential(h: &Harness, user: Uuid, id: &[u8]) {
 async fn last_passkey_cannot_be_revoked() {
     use eider::db::credentials::{Revoked, revoke};
     let h = Harness::new().await;
-    let (user, _) = h.user().await;
-    let (other, _) = h.user().await;
+    let (user, _) = h.user();
+    let (other, _) = h.user();
     let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
     add_credential(&h, user, &a).await;
     add_credential(&h, user, &b).await;
 
     assert!(matches!(
-        revoke(&h.app.db, other, &a).await.unwrap(),
+        revoke(&h.app.db, UserId::for_tests(other), &a)
+            .await
+            .unwrap(),
         Revoked::NotFound
     ));
     assert!(matches!(
-        revoke(&h.app.db, user, &a).await.unwrap(),
+        revoke(&h.app.db, UserId::for_tests(user), &a)
+            .await
+            .unwrap(),
         Revoked::Done
     ));
     assert!(matches!(
-        revoke(&h.app.db, user, &a).await.unwrap(),
+        revoke(&h.app.db, UserId::for_tests(user), &a)
+            .await
+            .unwrap(),
         Revoked::NotFound
     ));
     assert!(matches!(
-        revoke(&h.app.db, user, &b).await.unwrap(),
+        revoke(&h.app.db, UserId::for_tests(user), &b)
+            .await
+            .unwrap(),
         Revoked::LastActive
     ));
 }
@@ -618,11 +585,14 @@ async fn concurrent_revokes_keep_one_passkey() {
     use eider::db::credentials::{Revoked, revoke};
     let h = Harness::new().await;
     for _ in 0..50 {
-        let (user, _) = h.user().await;
+        let (user, _) = h.user();
         let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
         add_credential(&h, user, &a).await;
         add_credential(&h, user, &b).await;
-        let (ra, rb) = tokio::join!(revoke(&h.app.db, user, &a), revoke(&h.app.db, user, &b));
+        let (ra, rb) = tokio::join!(
+            revoke(&h.app.db, UserId::for_tests(user), &a),
+            revoke(&h.app.db, UserId::for_tests(user), &b)
+        );
         let done = [ra.unwrap(), rb.unwrap()]
             .iter()
             .filter(|r| matches!(r, Revoked::Done))
@@ -634,10 +604,10 @@ async fn concurrent_revokes_keep_one_passkey() {
 #[tokio::test]
 async fn items_full_page_is_last() {
     let h = Harness::new().await;
-    let (user, cookie) = h.user().await;
+    let (user, cookie) = h.user();
     sqlx::query(
-        "INSERT INTO items (user_id, item_id, version, ciphertext)
-         SELECT $1, gen_random_uuid(), 1, '\\x01' FROM generate_series(1, 200)",
+        "INSERT INTO items (user_id, ciphertext)
+         SELECT $1, '\\x01' FROM generate_series(1, 200)",
     )
     .bind(user)
     .execute(&h.app.db)
@@ -645,113 +615,154 @@ async fn items_full_page_is_last() {
     .unwrap();
     let (_, page) = h.call("GET", "/api/v1/items", Some(&cookie), None).await;
     assert_eq!(page["items"].as_array().unwrap().len(), 200);
-    assert_eq!(page["has_more"], json!(false));
     assert_eq!(page["total"], json!(200));
 }
 
 #[tokio::test]
-async fn passkey_changes_need_step_up() {
+async fn passkey_changes_need_fresh_session() {
     let h = Harness::new().await;
-    let (user, cookie) = h.user().await;
-    let (other, _) = h.user().await;
-    let step_up = |u: Uuid| h.app.keys.step_up.issue(&StepUp(u), STEP_UP_TTL);
-    let session_token = cookie.strip_prefix("eider_session=").unwrap().to_owned();
-    let register =
-        |body: Value| h.call("POST", "/api/v1/register/start", Some(&cookie), Some(body));
-
-    assert_eq!(register(json!({})).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        register(json!({"step_up": session_token})).await.0,
-        StatusCode::UNAUTHORIZED
-    );
-    let invite = h.app.keys.invite.issue(&Invite, Duration::from_secs(60));
-    assert_eq!(
-        register(json!({"step_up": step_up(user), "invite": invite}))
-            .await
-            .0,
-        StatusCode::UNAUTHORIZED
-    );
-    let (s, body) = register(json!({"step_up": step_up(user)})).await;
+    let (user, fresh) = h.user();
+    let (_, other) = h.user();
+    let stale = h.stale_cookie(user);
+    let register = "/api/v1/register/start";
+    let (s, body) = h
+        .call("POST", register, Some(&stale), Some(json!({})))
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"], json!("reauth"));
+    let (s, body) = h
+        .call("POST", register, Some(&fresh), Some(json!({})))
+        .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(
         body["options"]["publicKey"]["user"]["id"],
         json!(URL_SAFE_NO_PAD.encode(user.as_bytes()))
     );
+    let (s, _) = h.call("GET", "/api/v1/items", Some(&stale), None).await;
+    assert_eq!(s, StatusCode::OK, "stale sessions keep ordinary access");
 
     let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
     add_credential(&h, user, &a).await;
     add_credential(&h, user, &b).await;
-    let uri = format!("/api/v1/credentials/{}/revoke", URL_SAFE_NO_PAD.encode(a));
-    assert_ne!(
-        h.call("POST", &uri, Some(&cookie), None).await.0,
-        StatusCode::NO_CONTENT
+    let revoke = |id: &[u8]| format!("/api/v1/credentials/{}/revoke", URL_SAFE_NO_PAD.encode(id));
+    let (s, body) = h.call("POST", &revoke(&a), Some(&stale), None).await;
+    assert_eq!(
+        (s, &body["error"]),
+        (StatusCode::UNAUTHORIZED, &json!("reauth"))
     );
     assert_eq!(
-        h.call(
-            "POST",
-            &uri,
-            Some(&cookie),
-            Some(json!({"step_up": session_token}))
-        )
-        .await
-        .0,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        h.call("POST", &uri, None, Some(json!({"step_up": step_up(other)})))
-            .await
-            .0,
+        h.call("POST", &revoke(&a), Some(&other), None).await.0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        h.call("POST", &uri, None, Some(json!({"step_up": step_up(user)})))
-            .await
-            .0,
+        h.call("POST", &revoke(&a), Some(&fresh), None).await.0,
         StatusCode::NO_CONTENT
     );
-    let last = format!("/api/v1/credentials/{}/revoke", URL_SAFE_NO_PAD.encode(b));
-    let (s, body) = h
-        .call("POST", &last, None, Some(json!({"step_up": step_up(user)})))
-        .await;
+    let (s, body) = h.call("POST", &revoke(&b), Some(&fresh), None).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], json!("last_passkey"));
 }
 
 #[tokio::test]
-async fn confirm_requires_session_and_passkey() {
+async fn failed_elevation_keeps_the_session() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user().await;
-    assert_eq!(
-        h.call("POST", "/api/v1/confirm/start", None, Some(json!({})))
-            .await
-            .0,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        h.call(
-            "POST",
-            "/api/v1/confirm/start",
-            Some(&cookie),
-            Some(json!({}))
-        )
-        .await
-        .0,
-        StatusCode::UNAUTHORIZED
-    );
+    let (user, _) = h.user();
+    let stale = h.stale_cookie(user);
     let (_, login) = h
         .call("POST", "/api/v1/login/start", None, Some(json!({})))
         .await;
-    let (s, body) = h
-        .call(
-            "POST",
-            "/api/v1/confirm/finish",
-            None,
-            Some(json!({"ceremony": login["ceremony"], "credential": {
-                "id": "AA", "rawId": "AA", "type": "public-key", "extensions": {},
-                "response": {"authenticatorData": "AA", "clientDataJSON": "AA", "signature": "AA", "userHandle": null}
-            }})),
-        )
+    // Unverified until the signature check; the user handle names someone else.
+    let other_account = json!({
+        "id": "AA", "rawId": "AA", "type": "public-key", "extensions": {},
+        "response": {
+            "authenticatorData": "AA", "clientDataJSON": "AA", "signature": "AA",
+            "userHandle": URL_SAFE_NO_PAD.encode(Uuid::new_v4().as_bytes()),
+        },
+    });
+    let attempts = [
+        ("/api/v1/register/start", json!({}), "reauth"),
+        ("/api/v1/credentials/AAAA/revoke", json!({}), "reauth"),
+        (
+            "/api/v1/login/finish",
+            json!({"ceremony": login["ceremony"], "credential": other_account, "user_id": user}),
+            "wrong_account",
+        ),
+    ];
+    for (uri, body, error) in attempts {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::COOKIE, &stale)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let res = h.router.clone().oneshot(req).await.unwrap();
+        assert!(res.headers().get(header::SET_COOKIE).is_none(), "{uri}");
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"], json!(error), "{uri}");
+    }
+    let (s, _) = h.call("GET", "/api/v1/items", Some(&stale), None).await;
+    assert_eq!(s, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn passkeys_rename_with_an_ordinary_session() {
+    let h = Harness::new().await;
+    let (user, _) = h.user();
+    let (_, other) = h.user();
+    let stale = h.stale_cookie(user);
+    let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
+    add_credential(&h, user, &a).await;
+    add_credential(&h, user, &b).await;
+    let rename = |id: &[u8]| format!("/api/v1/credentials/{}/rename", URL_SAFE_NO_PAD.encode(id));
+    let label = |l: &str| Some(json!({ "label": l }));
+
+    let (s, _) = h
+        .call("POST", &rename(&a), Some(&stale), label("  Laptop  "))
         .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-    assert_eq!(body["error"], json!("ceremony"));
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, list) = h
+        .call("GET", "/api/v1/credentials", Some(&stale), None)
+        .await;
+    let labels: Vec<&Value> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["label"])
+        .collect();
+    assert!(
+        labels.contains(&&json!("Laptop")),
+        "label is trimmed and saved: {labels:?}"
+    );
+
+    for bad in ["", "   ", &"x".repeat(65)] {
+        let (s, body) = h.call("POST", &rename(&a), Some(&stale), label(bad)).await;
+        assert_eq!(
+            (s, &body["error"]),
+            (StatusCode::BAD_REQUEST, &json!("label"))
+        );
+    }
+    assert_eq!(
+        h.call("POST", &rename(&a), None, label("x")).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        h.call("POST", &rename(&a), Some(&other), label("x"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    eider::db::credentials::revoke(&h.app.db, UserId::for_tests(user), &b)
+        .await
+        .unwrap();
+    assert_eq!(
+        h.call("POST", &rename(&b), Some(&stale), label("x"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND,
+        "a revoked passkey keeps its label"
+    );
 }

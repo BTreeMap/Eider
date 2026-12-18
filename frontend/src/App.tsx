@@ -46,11 +46,7 @@ export function App() {
                     onLock={() => {
                         vault.lock();
                         setVault(null);
-                    }}
-                    onSignOut={async () => {
-                        vault.lock();
-                        setVault(null);
-                        await session.signOut();
+                        void session.signOut();
                     }}
                 />
             ) : (
@@ -60,7 +56,7 @@ export function App() {
     );
 }
 
-function Unlocked({ vault, onLock, onSignOut }: { vault: Vault; onLock: () => void; onSignOut: () => void }) {
+function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }) {
     const snap = useSyncExternalStore(vault.subscribe, vault.getSnapshot);
     const [tab, setTab] = useState<Tab>("generate");
     const [adding, setAdding] = useState(false);
@@ -76,9 +72,9 @@ function Unlocked({ vault, onLock, onSignOut }: { vault: Vault; onLock: () => vo
             <main>
                 {tab === "generate" && <Generate vault={vault} snap={snap} onAddAccount={() => { go("accounts"); setAdding(true); }} />}
                 {tab === "aliases" && <Aliases vault={vault} snap={snap} />}
-                {tab === "accounts" && <Accounts key={String(adding)} vault={vault} snap={snap} adding={adding} />}
+                {tab === "accounts" && <Accounts key={String(adding)} vault={vault} snap={snap} adding={adding} onDone={adding ? () => go("generate") : undefined} />}
                 {tab === "compose" && <Compose snap={snap} />}
-                {tab === "settings" && <Settings vault={vault} onLock={onLock} onSignOut={onSignOut} />}
+                {tab === "settings" && <Settings vault={vault} onLock={onLock} />}
             </main>
             <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-canvas/70 pb-[env(safe-area-inset-bottom)] backdrop-blur-[25px]">
                 <ul className="mx-auto grid max-w-2xl grid-cols-5">

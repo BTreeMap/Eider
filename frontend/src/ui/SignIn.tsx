@@ -2,71 +2,34 @@ import { useState } from "react";
 import { KeyRound } from "lucide-react";
 import * as session from "../session.ts";
 import type { Keys } from "../vault.ts";
-import { Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
+import { Button, Card, Field, Notice } from "./kit.tsx";
 import { useAction } from "./useAction.ts";
 
-type Mode = "sign-in" | "register" | "recover";
-
 export function SignIn({ onUnlock }: { onUnlock: (keys: Keys) => void }) {
-    const [mode, setMode] = useState<Mode>("sign-in");
-    const [input, setInput] = useState("");
-    const [issued, setIssued] = useState<{ keys: Keys; code: string } | null>(null);
+    const [registering, setRegistering] = useState(false);
+    const [invite, setInvite] = useState("");
     const { busy, error, run } = useAction();
 
-    if (issued) {
-        return (
-            <Card className="grid gap-4">
-                <h2 className="text-lg font-medium tracking-tight">Save your recovery code</h2>
-                <p className="text-sm text-muted">
-                    If you lose every passkey, this code is the only way back to your aliases. Eider shows it once.
-                </p>
-                <code className="rounded-lg border border-line bg-white/[0.03] p-3 font-mono text-sm break-all">{issued.code}</code>
-                <div className="flex flex-wrap gap-2">
-                    <CopyButton text={issued.code} />
-                    <Button onClick={() => onUnlock(issued.keys)}>I saved it</Button>
-                </div>
-            </Card>
-        );
-    }
-
-    const submit = () =>
-        run(async () => {
-            if (mode === "sign-in") onUnlock(await session.signIn());
-            if (mode === "recover") onUnlock(await session.recover(input));
-            if (mode === "register") setIssued(await session.register(input));
-        });
-
-    const switchTo = (m: Mode) => {
-        setMode(m);
-        setInput("");
-    };
+    const submit = () => run(async () => onUnlock(await (registering ? session.register(invite) : session.signIn())));
 
     return (
         <Card className="grid gap-4">
-            <h2 className="text-lg font-medium tracking-tight">
-                {mode === "sign-in" ? "Unlock your aliases" : mode === "register" ? "Create an account" : "Recover access"}
-            </h2>
-            {mode === "register" && (
-                <Field label="Invite" value={input} onChange={(e) => setInput(e.target.value)} hint="Run `eider invite` on the server." />
-            )}
-            {mode === "recover" && (
-                <Field
-                    label="Recovery code"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    autoComplete="off"
-                    hint="You will register a new passkey."
-                />
+            <h2 className="text-lg font-medium tracking-tight">{registering ? "Create an account" : "Unlock your aliases"}</h2>
+            {registering && (
+                <>
+                    <Field label="Invite" value={invite} onChange={(e) => setInvite(e.target.value)} hint="Run `eider invite` on the server." />
+                    <Notice tone="info">Only your passkeys can open the vault. Add a second one under Settings so losing one does not lose your aliases.</Notice>
+                </>
             )}
             {error && <Notice>{error}</Notice>}
-            <Button onClick={submit} disabled={busy || (mode !== "sign-in" && !input.trim())}>
+            <Button onClick={submit} disabled={busy || (registering && !invite.trim())}>
                 <KeyRound size={18} aria-hidden />
-                {mode === "sign-in" ? "Sign in with passkey" : "Continue with passkey"}
+                {registering ? "Continue with passkey" : "Unlock with passkey"}
             </Button>
-            <div className="flex flex-wrap justify-center gap-1 text-sm">
-                {mode !== "sign-in" && <Button tone="quiet" onClick={() => switchTo("sign-in")}>Sign in</Button>}
-                {mode !== "register" && <Button tone="quiet" onClick={() => switchTo("register")}>Use an invite</Button>}
-                {mode !== "recover" && <Button tone="quiet" onClick={() => switchTo("recover")}>Lost your passkeys?</Button>}
+            <div className="flex justify-center text-sm">
+                <Button tone="quiet" onClick={() => setRegistering(!registering)}>
+                    {registering ? "Unlock instead" : "Use an invite"}
+                </Button>
             </div>
         </Card>
     );

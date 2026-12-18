@@ -9,29 +9,27 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
-use axum::http::{Method, header};
+use axum::http::{HeaderMap, Method, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, post};
-use uuid::Uuid;
 
 pub use error::ApiError;
 
 use crate::app::App;
+use crate::auth::UserId;
+use crate::token::now_ms;
 
 pub fn router(app: Arc<App>) -> Router {
     let api = Router::new()
         .route("/register/start", post(auth::register_start))
         .route("/register/finish", post(auth::register_finish))
-        .route("/recover/start", post(auth::recover_start))
         .route("/login/start", post(auth::login_start))
         .route("/login/finish", post(auth::login_finish))
-        .route("/confirm/start", post(auth::confirm_start))
-        .route("/confirm/finish", post(auth::confirm_finish))
         .route("/logout", post(auth::logout))
-        .route("/me", get(auth::me))
         .route("/credentials", get(auth::credentials))
         .route("/credentials/{id}/revoke", post(auth::revoke))
+        .route("/credentials/{id}/rename", post(auth::rename))
         .route("/items", get(vault::page).post(vault::put))
         .route("/seal-key", get(relay::seal_key))
         .route("/ddg/loginlink", post(relay::login_link))
@@ -63,14 +61,33 @@ async fn same_origin(
     Ok(next.run(req).await)
 }
 
-pub struct Session(pub Uuid);
+pub struct Session(pub UserId);
 
 impl FromRequestParts<Arc<App>> for Session {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
-        crate::auth::session_user(&parts.headers, &app.keys.session)
-            .map(Session)
+        crate::auth::session(&parts.headers, &app.keys.session)
+            .map(|s| Session(s.user))
             .ok_or(ApiError::Unauthorized)
     }
+}
+
+// A session issued within FRESH_TTL; required to add or revoke passkeys.
+pub struct FreshSession(pub UserId);
+
+impl FromRequestParts<Arc<App>> for FreshSession {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
+        fresh_user(app, &parts.headers).map(FreshSession)
+    }
+}
+
+fn fresh_user(app: &App, headers: &HeaderMap) -> Result<UserId, ApiError> {
+    let session = crate::auth::session(headers, &app.keys.session).ok_or(ApiError::Unauthorized)?;
+    session
+        .is_fresh(now_ms())
+        .then_some(session.user)
+        .ok_or(ApiError::Reauth)
 }

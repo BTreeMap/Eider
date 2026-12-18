@@ -2,32 +2,25 @@
 
 Unofficial, self-hosted, end-to-end encrypted DuckDuckGo Email Protection panel.
 
-DuckDuckGo gives you private `@duck.com` addresses but no list of them. Eider remembers every alias you create, across all your Duck accounts, and lets you generate new ones from any browser, without the DuckDuckGo extension. Everything it stores is encrypted in your browser with a key that only your passkey can produce.
+DuckDuckGo gives you private `@duck.com` addresses but no list of them. Eider keeps that list. It records every alias you generate, across all of your Duck accounts, and lets you create new ones from any browser without the DuckDuckGo extension. The list is encrypted in your browser under a key that only your passkeys can produce, so the server stores data it cannot read.
 
 ## Features
 
-- **Every alias, remembered.** Each address you generate is recorded with the site you used it for and your notes, and stays searchable.
-- **Several Duck accounts in one place.** Add accounts with the one-time passphrase DuckDuckGo emails you, or with an access token.
-- **Unlock with a passkey.** No password. The passkey's PRF output derives the key that decrypts your vault; the server never sees it.
-- **Check an alias.** Ask DuckDuckGo whether an address is active and which of your accounts owns it.
-- **Write from a Duck address.** Compose builds the reply address DuckDuckGo uses to send mail from your alias.
-- **Runs on your own server.** One Docker image and PostgreSQL.
+- A searchable record of every alias, with the site you used it for and your notes.
+- Several Duck accounts in one place, added with the one-time passphrase DuckDuckGo emails you or with an access token.
+- Passkey unlock, with no password and no recovery code.
+- A status check that asks DuckDuckGo whether an alias is still active.
+- A CSV export of every alias, so you keep your own copy if you lose every passkey.
+- Compose, which builds the address DuckDuckGo uses to send mail from an alias.
+- One Docker image and PostgreSQL.
 
-Eider never deactivates aliases. A mis-tap on a phone should not stop your mail; use the banner in a forwarded email for that.
-
-## How it works
-
-Your browser holds the only copy of the vault key. The server stores ciphertext rows that it can neither read nor delete; a database leak exposes nothing usable.
-
-DuckDuckGo's API does not allow browsers to call it directly, so the server relays those calls. Access tokens and passphrases travel sealed with HPKE to a key only the server process holds, so logs and proxies in front of it see ciphertext. The relay keeps nothing after a request.
-
-If you lose every passkey, the recovery code shown at sign-up lets you enroll a new one.
+Eider never deactivates an alias. A mis-tap on a phone should not stop your mail; use the banner in a forwarded email to turn one off.
 
 ## Requirements
 
-A passkey provider with WebAuthn PRF support, for example iCloud Keychain (iOS 18.4+, macOS 15+), Google Password Manager on Android, or Windows Hello on Windows 11 24H2/25H2 with the February 2026 update. Sign-in by scanning a QR code with another device usually cannot unlock the vault; use a passkey stored on the device you are on.
+You need a passkey provider with WebAuthn PRF support, for example iCloud Keychain (iOS 18.4+, macOS 15+), Google Password Manager on Android, or Windows Hello on Windows 11 24H2/25H2 with the February 2026 update. Signing in by scanning a QR code with another device usually cannot unlock the vault, so use a passkey stored on the device in front of you.
 
-The page must be served over HTTPS (or `localhost`) for passkeys to work.
+Passkeys work only over HTTPS or on `localhost`.
 
 ## Quick start
 
@@ -39,9 +32,9 @@ docker compose up -d
 docker compose run --rm eider invite
 ```
 
-Open the site, choose **Use an invite**, paste the invite, and save the recovery code it shows. Then add a Duck account under **Accounts**.
+Open the site, choose **Use an invite** and paste the invite. Then add a second passkey under **Settings**: without one, losing your only passkey loses the list. Sign in to a Duck account under **Accounts** to start generating aliases. When DuckDuckGo rejects an account's token later, sign in to it again the same way; Eider updates the account in place.
 
-Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out and makes clients fetch a new relay key; the vault itself is unaffected.
+Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out and gives the relay a new key, but the vault is unaffected.
 
 ## Configuration
 
@@ -54,18 +47,37 @@ Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out and makes clie
 | `EIDER_LISTEN_ADDR` | no | Default `0.0.0.0:8080` |
 | `DATABASE_MAX_CONNECTIONS` | no | Default `8` |
 
-Invites expire after 24 hours by default (`eider invite --hours N`) and can be used more than once until then.
+An invite expires after 24 hours by default (`eider invite --hours N`) and can be used more than once until then.
+
+## How it works
+
+Our goal is to keep your alias list private from the server that stores it.
+
+1. The browser holds the keys. Each passkey's WebAuthn PRF output derives a key that wraps one random vault key, and the vault key encrypts every item with AES-GCM. Items are padded to 512-byte buckets, so their size does not reveal whether they hold an account or an alias.
+2. The server stores ciphertext in two tables, `credentials` and `items`. Database triggers make both append-only, so an alias, once recorded, is never deleted. An alias is identified by its address and an account by its username, both inside the ciphertext, so the server sees only padded rows in insertion order. An edit appends a new row, and the newest row for an address or username is its current value. Sync pages through `items` with a signed cursor and checks the total count on the last page.
+3. DuckDuckGo's API does not accept calls from browsers, so the server relays them. The browser seals access tokens and passphrases with HPKE (RFC 9180) to a key only the server process holds, so proxies in front of it see those as ciphertext; usernames, alias addresses and status answers travel in the clear. The relay keeps nothing after a request.
+
+The server keeps no per-session state. Sessions, passkey ceremonies, invites and sync cursors are tokens signed with keys derived from `EIDER_SERVER_SECRET`.
 
 ## Security model
 
+We assume the server is honest while it is not compromised, and that a CDN or proxy in front of it may log traffic. Under those assumptions:
+
 | Event | What it exposes |
 |---|---|
-| Database or backup leak | Passkey public keys, wrapped keys and ciphertext: nothing usable |
-| Proxy or CDN logs | Sealed relay fields and ciphertext |
+| Database or backup leak | Passkey public keys, wrapped keys and ciphertext; nothing usable |
+| CDN or proxy logs | Duck usernames, alias addresses and status answers; sealed relay fields, ciphertext and session cookies |
+| Stolen session cookie | Until the cookie expires (30 days): reading ciphertext, appending items and using the relay; no decryption. Within two minutes of issue, also adding a passkey, which can then sign in later and revoke yours |
 | Live compromise of the server | Tokens in relay calls made during the compromise, and the ability to serve altered JavaScript |
 | Leak of `EIDER_SERVER_SECRET` | Recorded relay traffic can be decrypted and sessions forged; the vault stays sealed |
 
-Sessions are signed cookies with no server-side record, so revoking one means rotating the secret. A session alone cannot add or revoke passkeys: both need a passkey confirmation from the last two minutes, and the last active passkey cannot be revoked. DuckDuckGo's email API is unofficial and may change without notice.
+Only your passkeys can open the vault. If you lose all of them, the list stored in Eider is gone, though the aliases keep forwarding mail at DuckDuckGo. Keep at least two passkeys, ideally with different providers. Every passkey unwraps the same vault key, so the vault is only as strong as the weakest provider holding one.
+
+Adding or revoking a passkey requires a session issued in the last two minutes, similar to sudo mode on GitHub. A session is issued only right after a passkey check, so with an older session Eider first asks you to unlock again with one of your passkeys. If you cancel, you keep the session you had. The last active passkey cannot be revoked. Sessions have no server-side record, so ending one before it expires means rotating the secret.
+
+The core of this model is checked by machine. ProVerif proves that the server learns neither the vault key nor anything that never leaves your browser, such as labels and notes, and cannot slip in items of its own. It also proves that only a signature from one of your passkeys for Eider's own domain yields a session or a new passkey, given a private connection. TLC checks that concurrent revokes always leave a passkey, and that sync across tabs ends with exactly the server's rows. Kani proves the server's time-window and input checks for every input. Values that pass through the relay, such as access tokens and alias addresses, are visible to the server and only as trustworthy as it is, and a malicious server can serve an older version of an item it once stored. [verify/README.md](verify/README.md) lists each property, what it assumes, and what is not covered.
+
+DuckDuckGo's email API is unofficial and may change without notice.
 
 ## Development
 
@@ -79,7 +91,7 @@ DATABASE_URL=postgres://eider:eider@localhost:5432/eider cargo test --features i
 cd frontend && npm ci && npm run verify
 ```
 
-`npm run dev` serves the frontend with `/api` proxied to `localhost:8080`.
+Cargo embeds `frontend/dist` as it finds it, so run `npm run build` in `frontend/` before building the server. `npm run dev` serves the frontend with `/api` proxied to `localhost:8080`.
 
 ## Credits
 

@@ -1,8 +1,6 @@
-import { decode, encode } from "./lib/b64.ts";
+import { decode } from "./lib/b64.ts";
+import { assertion, attestation, prfOutput, type Json } from "./lib/credential.ts";
 import { prfSalt, random } from "./lib/crypto.ts";
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
-type Json = Record<string, any>;
 
 export interface Ceremony {
     credential: Json;
@@ -13,40 +11,6 @@ const NO_PRF = "This passkey provider cannot derive keys (WebAuthn PRF). Use iCl
 
 function descriptors(list: Json[] | undefined): PublicKeyCredentialDescriptor[] | undefined {
     return list?.map((c) => ({ type: "public-key", id: decode(c.id), transports: c.transports }));
-}
-
-function prfOutput(cred: PublicKeyCredential): ArrayBuffer | undefined {
-    const first = cred.getClientExtensionResults().prf?.results?.first;
-    if (!first || first instanceof ArrayBuffer) return first;
-    return new Uint8Array(first.buffer, first.byteOffset, first.byteLength).slice().buffer;
-}
-
-// Built field by field so PRF output can never reach the server.
-function attestation(cred: PublicKeyCredential): Json {
-    const r = cred.response as AuthenticatorAttestationResponse;
-    return {
-        id: cred.id,
-        rawId: encode(cred.rawId),
-        type: cred.type,
-        response: { attestationObject: encode(r.attestationObject), clientDataJSON: encode(r.clientDataJSON) },
-        extensions: {},
-    };
-}
-
-function assertion(cred: PublicKeyCredential): Json {
-    const r = cred.response as AuthenticatorAssertionResponse;
-    return {
-        id: cred.id,
-        rawId: encode(cred.rawId),
-        type: cred.type,
-        response: {
-            authenticatorData: encode(r.authenticatorData),
-            clientDataJSON: encode(r.clientDataJSON),
-            signature: encode(r.signature),
-            userHandle: r.userHandle ? encode(r.userHandle) : null,
-        },
-        extensions: {},
-    };
 }
 
 export async function create(options: Json): Promise<Ceremony> {
