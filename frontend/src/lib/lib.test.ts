@@ -4,7 +4,7 @@ import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke
 import { decode, encode } from "./b64.ts";
 import { random } from "./crypto.ts";
 import { openReply, seal } from "./seal.ts";
-import { replyAddress } from "./compose.ts";
+import { mailto, replyAddress } from "./compose.ts";
 import { address, apply, emptyState, keepsIdentity, overlay, parseBody, signedIn, username, type Alias } from "./vault.ts";
 
 test("base64url round trip", () => {
@@ -51,6 +51,8 @@ test("reply address", () => {
     assert.equal(replyAddress("jane@example.com", "quiet-river@duck.com"), "jane_at_example.com_quiet-river@duck.com");
     assert.equal(replyAddress("not-an-email", "x"), null);
     assert.equal(replyAddress("a@b.co", "bad local"), null);
+    assert.equal(mailto("jane_at_example.com_quiet-river@duck.com"), "mailto:jane_at_example.com_quiet-river@duck.com");
+    assert.equal(mailto(replyAddress("j+news?x#y@example.com", "quiet-river")!), "mailto:j%2Bnews%3Fx%23y_at_example.com_quiet-river@duck.com");
 });
 
 const alias = (over: Partial<Alias> = {}): Alias => ({

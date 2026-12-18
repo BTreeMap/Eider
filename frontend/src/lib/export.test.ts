@@ -28,5 +28,5 @@ test("export has a header and one row per alias, in the given order", () => {
 test("fields with commas, quotes or line breaks are quoted", () => {
     const csv = aliasesCsv([alias({ label: 'Bob\'s "shop", online', notes: "line one\nline two", active: null })]);
     const row = csv.split("\r\n")[1];
-    assert.equal(row, `quiet-river@duck.com,alice@duck.com,"Bob's ""shop"", online","line one\nline two",2026-12-17T12:30:00.000Z,Not owned by this account`);
+    assert.equal(row, `quiet-river@duck.com,alice@duck.com,"Bob's ""shop"", online","line one\nline two",2026-12-17T12:30:00.000Z,Not on account`);
 });

@@ -26,20 +26,20 @@ export async function api<T>(method: "GET" | "POST", path: string, body?: unknow
 export function explain(e: unknown): string {
     if (e instanceof ApiError) {
         if (e.code === "upstream") {
-            if (e.upstream === 401) return "DuckDuckGo rejected the token or passphrase. Sign in to the account again under Accounts.";
-            return e.upstream ? `DuckDuckGo answered ${e.upstream}.` : "DuckDuckGo is unreachable.";
+            if (e.upstream === 401) return "DuckDuckGo rejected the sign-in. Sign in to this Duck account again.";
+            return e.upstream ? `DuckDuckGo returned an error (${e.upstream}).` : "Can't reach DuckDuckGo.";
         }
         const known: Record<string, string> = {
-            unauthorized: "The invite is not valid, or Eider locked. Unlock again.",
-            rate_limited: "Too many requests to DuckDuckGo. Wait a minute.",
+            unauthorized: "The vault locked. Unlock it again.",
+            rate_limited: "Too many requests. Wait a minute and try again.",
             ceremony: "The passkey prompt took too long. Try again.",
-            stale: "Your device clock is off by more than five minutes.",
-            conflict: "This passkey is already registered.",
-            wrong_account: "That passkey belongs to a different Eider account.",
+            stale: "Your device's clock is off by more than five minutes.",
+            conflict: "This passkey is already added.",
+            wrong_account: "That passkey opens a different vault.",
             last_passkey: "Keep at least one passkey. Add another before revoking this one.",
         };
-        return known[e.code] ?? `Request failed (${e.code}).`;
+        return known[e.code] ?? `Something went wrong (${e.code}).`;
     }
-    if (e instanceof DOMException && e.name === "NotAllowedError") return "Passkey prompt was cancelled.";
+    if (e instanceof DOMException && e.name === "NotAllowedError") return "The passkey prompt was cancelled.";
     return e instanceof Error ? e.message : String(e);
 }

@@ -54,7 +54,7 @@ export class Mirror {
         for (;;) {
             const head = this.head!;
             const page = await fetch(head.cursor);
-            if (page.total === undefined && page.items.length === 0) throw new Error("The server sent an empty page that is not the last.");
+            if (page.total === undefined && page.items.length === 0) throw new Error("Sync failed: the server sent an empty page.");
             const next = await this.replica.append(head, page.items, page.cursor);
             if (!next) {
                 await this.load();
@@ -66,7 +66,7 @@ export class Mirror {
             if (page.total === undefined) continue;
             if (page.total === this.count) return;
             // A row committed behind the cursor, or the replica is damaged: start over, once.
-            if (resets++) throw new Error("Sync did not converge; the server and this device disagree.");
+            if (resets++) throw new Error("Sync failed: this device and the server disagree. Reload to try again.");
             this.head = await this.replica.reset();
             this.count = 0;
             await this.sink.replace([]);

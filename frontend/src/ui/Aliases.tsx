@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Mail, RefreshCw } from "lucide-react";
 import { ddg } from "../relay.ts";
 import { matches, statusText, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
-import { Button, Card, CopyButton, Notice, INPUT } from "./kit.tsx";
+import { day } from "./format.ts";
+import { Button, Card, CopyButton, IconButton, Notice } from "./kit.tsx";
+import { INLINE, INPUT } from "./style.ts";
+import { Write } from "./Write.tsx";
 import { useAction } from "./useAction.ts";
 
 const STEP = 100;
@@ -14,7 +17,7 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     const hits = snap.aliases.filter((a) => matches(a, snap.accounts.get(a.account), query));
 
     return (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
             <input
                 type="search"
                 aria-label="Search aliases"
@@ -26,15 +29,15 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
                     setShown(STEP);
                 }}
             />
-            {hits.length === 0 && <p className="text-center text-sm text-muted">{snap.aliases.length ? "No matches." : "No aliases yet."}</p>}
-            <ul className="grid gap-3">
+            {hits.length === 0 && <p className="text-center text-sm text-muted">{snap.aliases.length ? "No matches" : "No aliases yet"}</p>}
+            <ul className="grid grid-cols-1 gap-3">
                 {hits.slice(0, shown).map((a) => (
                     <AliasRow key={a.address} vault={vault} alias={a} account={snap.accounts.get(a.account)} />
                 ))}
             </ul>
             {hits.length > shown && (
                 <Button tone="quiet" onClick={() => setShown(shown + STEP)}>
-                    Show more ({hits.length - shown} left)
+                    Show {Math.min(STEP, hits.length - shown)} more
                 </Button>
             )}
         </div>
@@ -43,47 +46,68 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
 
 function AliasRow({ vault, alias: a, account }: { vault: Vault; alias: Alias; account: Account | undefined }) {
     const { busy, error, run } = useAction();
+    const [writing, setWriting] = useState(false);
     const save = (patch: Partial<Pick<Alias, "label" | "notes">>) => run(() => vault.save({ ...a, ...patch }));
     const check = () =>
         run(async () => {
-            if (!account) throw new Error(`The account ${a.account}@duck.com is not in Eider. Add it under Accounts.`);
+            if (!account) throw new Error(`Sign in to ${a.account}@duck.com first.`);
             await vault.save({ ...a, active: await ddg.status(account.token, a.address) });
         });
-    const status = statusText(a.active);
-    const tone = a.active === null ? "text-danger" : a.active ? "text-success" : "text-pending";
 
     return (
         <li>
-            <Card className="grid gap-2 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono break-all">{a.address}</span>
+            <Card className="grid grid-cols-1 gap-1 p-4">
+                <div className="flex items-center gap-1">
+                    <span className="min-w-0 flex-1 truncate px-1 font-mono text-sm" title={a.address}>
+                        {a.address}
+                    </span>
                     <CopyButton text={a.address} />
                 </div>
                 <input
-                    aria-label={`Label for ${a.address}`}
-                    placeholder="Label"
+                    aria-label={`Use of ${a.address}`}
+                    placeholder="Used for"
                     defaultValue={a.label}
                     onBlur={(e) => e.target.value !== a.label && save({ label: e.target.value.trim() })}
-                    className="rounded-md bg-transparent px-1 text-sm outline-none focus:bg-white/5"
+                    className={INLINE}
                 />
                 <textarea
-                    aria-label={`Notes for ${a.address}`}
+                    aria-label={`Notes on ${a.address}`}
                     placeholder="Notes"
                     rows={1}
                     defaultValue={a.notes}
                     onBlur={(e) => e.target.value !== a.notes && save({ notes: e.target.value })}
-                    className="resize-y rounded-md bg-transparent px-1 text-sm outline-none focus:bg-white/5"
+                    className={`resize-y ${INLINE}`}
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
-                    <span>
-                        {account?.label || account?.username || "Unknown account"} · {new Date(a.created).toLocaleDateString()} · <span className={tone}>{status}</span>
+                <div className="flex items-center gap-1 text-sm text-muted">
+                    <span className="min-w-0 flex-1 truncate px-1">
+                        {account?.label || a.account} · {day(a.created)}
                     </span>
-                    <Button tone="quiet" onClick={check} disabled={busy} aria-label={`Check status of ${a.address}`}>
-                        <RefreshCw size={16} aria-hidden /> Check
-                    </Button>
+                    <Status active={a.active} busy={busy} onCheck={check} />
+                    <IconButton label={`Write from ${a.address}`} aria-expanded={writing} className={writing ? "text-ink" : ""} onClick={() => setWriting(!writing)}>
+                        <Mail size={16} aria-hidden />
+                    </IconButton>
                 </div>
+                {writing && <Write from={a.address} inbox={account?.email} />}
                 {error && <Notice>{error}</Notice>}
             </Card>
         </li>
+    );
+}
+
+const TONE = { true: "bg-success-bg text-success", false: "bg-pending-bg text-pending", null: "bg-danger-bg text-danger" } as const;
+
+// DuckDuckGo's last answer, as a tag; tapping it asks again.
+function Status({ active, busy, onCheck }: { active: boolean | null; busy: boolean; onCheck: () => void }) {
+    const status = statusText(active);
+    return (
+        <button
+            onClick={onCheck}
+            disabled={busy}
+            aria-label={`${status}. Check again`}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${TONE[String(active) as keyof typeof TONE]}`}
+        >
+            <RefreshCw size={12} className={busy ? "animate-spin" : ""} aria-hidden />
+            {status}
+        </button>
     );
 }

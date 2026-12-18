@@ -49,7 +49,9 @@ async function enroll(start: Options, dek: CryptoKey): Promise<Keys> {
 }
 
 export async function register(invite: string): Promise<Keys> {
-    const start = await api<Options>("POST", "/register/start", { invite: invite.trim() });
+    const start = await api<Options>("POST", "/register/start", { invite: invite.trim() }).catch((e) => {
+        throw e instanceof ApiError && e.code === "unauthorized" ? new Error("This invite isn't valid or has expired.") : e;
+    });
     return enroll(start, await newDek());
 }
 

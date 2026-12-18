@@ -31,7 +31,7 @@ const step = (s) => console.log("✓", s);
 await page.goto(BASE);
 await page.getByRole("button", { name: "Use an invite" }).click();
 await page.getByLabel("Invite").fill(invite);
-await page.getByRole("button", { name: "Continue with passkey" }).click();
+await page.getByRole("button", { name: "Create with passkey" }).click();
 await page.getByText("No Duck account yet").waitFor({ timeout: 15000 });
 step("registered and unlocked with empty vault");
 
@@ -40,7 +40,7 @@ await page.getByLabel("Duck address").fill("alice@duck.com");
 await page.getByRole("button", { name: "Use an access token" }).click();
 await page.getByLabel("Access token").fill("tok-123");
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
-await page.getByRole("button", { name: "Generate private address" }).waitFor();
+await page.getByRole("button", { name: "New alias" }).waitFor();
 await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
 await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
@@ -61,14 +61,14 @@ step("fresh page load unlocks and syncs");
 
 // An edit appends a newer row for the same item; after a reload the newest row must win.
 for (const label of ["first label", "second label"]) {
-    await page.getByLabel("Label for alice").fill(label);
-    await page.getByLabel("Label for alice").blur();
+    await page.getByLabel("Name of alice@duck.com").fill(label);
+    await page.getByLabel("Name of alice@duck.com").blur();
     await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
 }
 await page.reload();
 await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
-const label = await page.getByLabel("Label for alice").inputValue({ timeout: 15000 });
+const label = await page.getByLabel("Name of alice@duck.com").inputValue({ timeout: 15000 });
 if (label !== "second label") throw new Error(`newest edit lost after reload: ${label}`);
 step("edits append rows and the newest wins after reload");
 
@@ -80,7 +80,7 @@ await page.getByLabel("Access token").fill("tok-456");
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
 await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
 if ((await page.getByText("alice@duck.com").count()) !== 1) throw new Error("signing in again duplicated the account");
-if ((await page.getByLabel("Label for alice").inputValue()) !== "second label") throw new Error("signing in again lost the label");
+if ((await page.getByLabel("Name of alice@duck.com").inputValue()) !== "second label") throw new Error("signing in again lost the label");
 step("signing in to a known account updates it in place");
 
 // The session is still fresh from sign-in, so answer the first passkey change with reauth,
@@ -107,10 +107,10 @@ step("second passkey added after confirming with the first");
 await page.unrouteAll();
 
 // A label changes nothing about access, so renaming needs no confirmation.
-const passkeyLabel = page.getByLabel(/^Label for passkey/).first();
+const passkeyLabel = page.getByLabel(/^Name of passkey/).first();
 await passkeyLabel.fill("  Laptop ");
 await passkeyLabel.blur();
-await page.getByLabel("Label for passkey Laptop").waitFor({ timeout: 15000 });
+await page.getByLabel("Name of passkey Laptop").waitFor({ timeout: 15000 });
 if (confirms !== 1) throw new Error("renaming a passkey asked for confirmation");
 step("passkey renamed with the ordinary session");
 

@@ -41,8 +41,7 @@ export interface Alias {
 export type Body = Account | Alias;
 
 // active is DuckDuckGo's last answer: null when the alias is not on this account.
-export const statusText = (active: boolean | null) =>
-    active === null ? "Not owned by this account" : active ? "Active" : "Deactivated";
+export const statusText = (active: boolean | null) => (active === null ? "Not on account" : active ? "Active" : "Deactivated");
 
 // Server order; the newest row for an identity is its current value.
 export interface Row {

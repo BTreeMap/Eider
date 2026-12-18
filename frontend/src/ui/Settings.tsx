@@ -3,7 +3,9 @@ import { api } from "../api.ts";
 import { aliasesCsv } from "../lib/export.ts";
 import * as session from "../session.ts";
 import type { Vault } from "../vault.ts";
+import { day } from "./format.ts";
 import { Button, Card, Notice } from "./kit.tsx";
+import { INLINE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
 const MAX_LABEL = 64; // MAX_LABEL_LEN in src/api/auth.rs
@@ -32,17 +34,18 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
     const active = creds?.filter((c) => c.revoked_ms === null).length ?? 0;
 
     return (
-        <div className="grid gap-4">
-            <Card className="grid gap-3">
+        <div className="grid grid-cols-1 gap-4">
+            <Card className="grid grid-cols-1 gap-3">
                 <h2 className="text-lg font-medium tracking-tight">Passkeys</h2>
                 {creds === null && <p className="text-sm text-muted">Loading…</p>}
                 <ul className="divide-y divide-line">
                     {creds?.map((c) => (
-                        <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                            <span className="grid">
+                        <li key={c.id} className="flex items-center justify-between gap-2 py-2">
+                            <span className="grid grid-cols-1 min-w-0 flex-1">
                                 {c.revoked_ms === null ? (
                                     <input
-                                        aria-label={`Label for passkey ${c.label}`}
+                                        aria-label={`Name of passkey ${c.label}`}
+                                        placeholder="Name"
                                         defaultValue={c.label}
                                         maxLength={MAX_LABEL}
                                         onBlur={(e) => {
@@ -54,22 +57,22 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                                                     refresh();
                                                 });
                                         }}
-                                        className="rounded-md bg-transparent px-1 outline-none focus:bg-white/5"
+                                        className={`${INLINE} text-base`}
                                     />
                                 ) : (
-                                    <span className="px-1">{c.label}</span>
+                                    <span className="truncate px-1 text-muted">{c.label}</span>
                                 )}
-                                <span className="block px-1 text-sm text-muted">
-                                    Added {new Date(c.created_ms).toLocaleDateString()}
-                                    {c.revoked_ms !== null && ` · revoked ${new Date(c.revoked_ms).toLocaleDateString()}`}
+                                <span className="truncate px-1 text-sm text-muted">
+                                    {c.revoked_ms === null ? `Added ${day(c.created_ms)}` : `Revoked ${day(c.revoked_ms)}`}
                                 </span>
                             </span>
                             {c.revoked_ms === null && active > 1 && (
                                 <Button
                                     tone="quiet"
                                     disabled={busy}
+                                    className="shrink-0"
                                     onClick={() => {
-                                        if (!confirm(`Revoke "${c.label}"? It will no longer unlock Eider.`)) return;
+                                        if (!confirm(`Revoke "${c.label}"? It will no longer unlock this vault.`)) return;
                                         void run(async () => {
                                             await session.revokePasskey(vault.keys, c.id);
                                             refresh();
@@ -91,15 +94,13 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                 </Button>
                 {active === 1 && (
                     <Notice tone="pending">
-                        This is your only passkey. If you lose it, nobody can open this vault. Add one from a second provider.
+                        This is your only passkey. If you lose it, nobody can open this vault. Add one from another provider.
                     </Notice>
                 )}
             </Card>
-            <Card className="grid gap-3">
+            <Card className="grid grid-cols-1 gap-3">
                 <h2 className="text-lg font-medium tracking-tight">Export</h2>
-                <p className="text-sm text-muted">
-                    Download every alias as a CSV file, your own copy if you ever lose your passkeys. The file is not encrypted. Access tokens are left out.
-                </p>
+                <p className="text-sm text-muted">A CSV file of all your aliases, in case you lose your passkeys. It isn't encrypted and leaves out access tokens.</p>
                 <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases))}>Download aliases</Button>
             </Card>
             <Button tone="quiet" onClick={onLock}>Lock</Button>

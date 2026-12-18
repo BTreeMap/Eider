@@ -86,7 +86,7 @@ test("a second mismatch fails the sync and leaves an ordered replica", async () 
             const page = server.page(c);
             return page.total === undefined ? page : { ...page, total: page.total + 1 };
         }),
-        /did not converge/,
+        /disagree/,
     );
     assert.deepEqual(seqs(replica.rows), [1, 2, 3]);
 });

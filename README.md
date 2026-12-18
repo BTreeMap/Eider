@@ -11,7 +11,7 @@ DuckDuckGo gives you private `@duck.com` addresses but no list of them. Eider ke
 - Passkey unlock, with no password and no recovery code.
 - A status check that asks DuckDuckGo whether an alias is still active.
 - A CSV export of every alias, so you keep your own copy if you lose every passkey.
-- Compose, which builds the address DuckDuckGo uses to send mail from an alias.
+- New mail from an alias: Eider builds the relay address DuckDuckGo needs and opens your mail app. Send it from the inbox your Duck account forwards to.
 - One Docker image and PostgreSQL.
 
 Eider never deactivates an alias. A mis-tap on a phone should not stop your mail; use the banner in a forwarded email to turn one off.
@@ -32,7 +32,7 @@ docker compose up -d
 docker compose run --rm eider invite
 ```
 
-Open the site, choose **Use an invite** and paste the invite. Then add a second passkey under **Settings**: without one, losing your only passkey loses the list. Sign in to a Duck account under **Accounts** to start generating aliases. When DuckDuckGo rejects an account's token later, sign in to it again the same way; Eider updates the account in place.
+Open the site, choose **Use an invite** and paste the invite. Then add a second passkey under **Settings**: without one, losing your only passkey loses the list. Then sign in to a Duck account to start making aliases. When DuckDuckGo rejects an account's token later, sign in to it again the same way; Eider updates the account in place.
 
 Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out and gives the relay a new key, but the vault is unaffected.
 
