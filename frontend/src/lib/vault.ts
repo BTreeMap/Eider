@@ -19,8 +19,8 @@ export function address(raw: string): Address | null {
     return LOCAL.test(s) ? (`${s}@duck.com` as Address) : null;
 }
 
+// What the UI shows: an item's fields after every row so far.
 export interface Account {
-    type: "account";
     username: Username;
     token: string;
     email: string;
@@ -29,7 +29,6 @@ export interface Account {
 }
 
 export interface Alias {
-    type: "alias";
     address: Address;
     account: Username;
     created: number;
@@ -38,17 +37,21 @@ export interface Alias {
     active: boolean | null;
 }
 
-export type Body = Account | Alias;
+type AccountFields = Omit<Account, "username">;
+type AliasFields = Omit<Alias, "address">;
+
+// One row: an item named by its identity, and only the fields this save changes. Also the wire format.
+export type Patch = { account: Username; set: Partial<AccountFields> } | { alias: Address; set: Partial<AliasFields> };
 
 // active is DuckDuckGo's last answer: null when the alias is not on this account.
 export const statusText = (active: boolean | null) => (active === null ? "Not on account" : active ? "Active" : "Deactivated");
 
-// Server order; the newest row for an identity is its current value.
+// Server order; the newest row for a field is its current value.
 export interface Row {
     ciphertext: string;
 }
 
-// The first 16 base64url characters are the item's random 96-bit IV, unique to one save.
+// The first 16 base64url characters are the row's random 96-bit IV, unique to one save.
 // A row whose IV was seen before is the same save posted again (two tabs, a retry, a replay):
 // it takes effect only where it first arrived. Marks the rows it returns as seen.
 export function firstArrivals(rows: readonly Row[], seen: Set<string>): Row[] {
@@ -60,74 +63,100 @@ export function firstArrivals(rows: readonly Row[], seen: Set<string>): Row[] {
     });
 }
 
+// Every field each item has been given so far, complete or not.
+export interface Log {
+    accounts: Map<Username, Partial<AccountFields>>;
+    aliases: Map<Address, Partial<AliasFields>>;
+}
+
+export const emptyLog = (): Log => ({ accounts: new Map(), aliases: new Map() });
+
+// Each field takes its latest value, except an alias's account and creation time, which keep their first.
+export function apply(log: Log, p: Patch): void {
+    if ("account" in p) {
+        log.accounts.set(p.account, { ...log.accounts.get(p.account), ...p.set });
+        return;
+    }
+    const prev = log.aliases.get(p.alias);
+    const next = { ...prev, ...p.set };
+    if (prev?.account !== undefined) next.account = prev.account;
+    if (prev?.created !== undefined) next.created = prev.created;
+    log.aliases.set(p.alias, next);
+}
+
+// Local saves not yet seen through sync come after every server row, so they win until sync returns them.
+export function overlay(base: Log, pending: Iterable<Patch | null>): Log {
+    const log = { accounts: new Map(base.accounts), aliases: new Map(base.aliases) };
+    for (const p of pending) if (p) apply(log, p);
+    return log;
+}
+
 export interface State {
     accounts: Map<Username, Account>;
     aliases: Map<Address, Alias>;
 }
 
-export const emptyState = (): State => ({ accounts: new Map(), aliases: new Map() });
-
-// Rows are applied oldest first, so a later row for the same identity replaces the earlier one.
-export function apply(state: State, body: Body): void {
-    if (body.type === "account") state.accounts.set(body.username, body);
-    else state.aliases.set(body.address, body);
+// An item appears once it is complete: an account needs a token, an alias its account and creation time.
+export function view(log: Log): State {
+    const accounts = new Map<Username, Account>();
+    for (const [username, f] of log.accounts)
+        if (f.token !== undefined) accounts.set(username, { username, token: f.token, email: f.email ?? "", label: f.label ?? "", archived: f.archived ?? false });
+    const aliases = new Map<Address, Alias>();
+    for (const [address, f] of log.aliases)
+        if (f.account !== undefined && f.created !== undefined)
+            aliases.set(address, { address, account: f.account, created: f.created, label: f.label ?? "", notes: f.notes ?? "", active: f.active ?? null });
+    return { accounts, aliases };
 }
 
-// Local edits not yet seen through sync come after every server row, so they win until sync returns them.
-export function overlay(base: State, pending: Iterable<Body | null>): State {
-    const state = { accounts: new Map(base.accounts), aliases: new Map(base.aliases) };
-    for (const body of pending) if (body) apply(state, body);
-    return state;
+// Signing in sends fresh credentials only; a new account also gets its username as its first name.
+export function signIn(known: boolean, fresh: Pick<Account, "username" | "token" | "email">): Patch {
+    const set: Partial<AccountFields> = { token: fresh.token };
+    if (fresh.email) set.email = fresh.email;
+    if (!known) set.label = fresh.username;
+    return { account: fresh.username, set };
 }
 
-// An alias's address is its identity; the account that made it and when cannot change either.
-export function keepsIdentity(prev: Alias, next: Alias): boolean {
-    return prev.account === next.account && prev.created === next.created;
-}
+const str = (v: unknown) => typeof v === "string";
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-// Signing in to a known account refreshes its credentials and keeps the user's label and archive flag.
-export function signedIn(prev: Account | undefined, fresh: Pick<Account, "username" | "token" | "email">): Account {
-    return { type: "account", label: prev?.label ?? fresh.username, archived: prev?.archived ?? false, ...fresh };
-}
+// Known fields and their checks. Fields are only ever added, never retyped, so unknown ones are ignored.
+const FIELDS: { account: Record<keyof AccountFields, (v: unknown) => boolean>; alias: Record<keyof AliasFields, (v: unknown) => boolean> } = {
+    account: { token: str, email: str, label: str, archived: (v) => typeof v === "boolean" },
+    alias: {
+        account: (v) => str(v) && username(v as string) === v,
+        created: (v) => Number.isFinite(v),
+        label: str,
+        notes: str,
+        active: (v) => v === null || typeof v === "boolean",
+    },
+};
 
-const str = (v: unknown): v is string => typeof v === "string";
-
-// Accepts only a well-formed body, rebuilt field by field; anything else is skipped like an unreadable row.
-export function parseBody(json: string): Body | null {
-    let v: Record<string, unknown>;
+// Accepts a row only if it names one well-formed item and every known field is well typed; otherwise skips it whole.
+export function parsePatch(json: string): Patch | null {
+    let v: unknown;
     try {
         v = JSON.parse(json);
     } catch {
         return null;
     }
-    if (v === null || typeof v !== "object") return null;
-    if (v.type === "account") {
-        const u = str(v.username) ? username(v.username) : null;
-        if (!u || u !== v.username || !str(v.token) || !str(v.email) || !str(v.label) || typeof v.archived !== "boolean") return null;
-        return { type: "account", username: u, token: v.token, email: v.email, label: v.label, archived: v.archived };
-    }
-    if (v.type === "alias") {
-        const addr = str(v.address) ? address(v.address) : null;
-        const acct = str(v.account) ? username(v.account) : null;
-        const active = v.active === null || typeof v.active === "boolean";
-        if (!addr || !acct || addr !== v.address || acct !== v.account || !Number.isFinite(v.created) || !str(v.label) || !str(v.notes) || !active) return null;
-        return {
-            type: "alias",
-            address: addr,
-            account: acct,
-            created: v.created as number,
-            label: v.label,
-            notes: v.notes,
-            active: v.active as boolean | null,
-        };
-    }
-    return null;
+    if (!isObject(v) || !isObject(v.set)) return null;
+    const kinds = (["account", "alias"] as const).filter((k) => k in v);
+    if (kinds.length !== 1) return null;
+    const kind = kinds[0];
+    const raw = v[kind];
+    const id = !str(raw) ? null : kind === "account" ? username(raw as string) : address(raw as string);
+    if (!id || id !== raw) return null;
+    const set: Record<string, unknown> = {};
+    for (const [field, valid] of Object.entries(FIELDS[kind]))
+        if (field in v.set) {
+            if (!valid(v.set[field])) return null;
+            set[field] = v.set[field];
+        }
+    return kind === "account" ? { account: id as Username, set } : { alias: id as Address, set };
 }
 
 export function matches(alias: Alias, account: Account | undefined, query: string): boolean {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return [alias.address, alias.label, alias.notes, account?.label ?? "", account?.username ?? ""].some((f) =>
-        f.toLowerCase().includes(q),
-    );
+    return [alias.address, alias.label, alias.notes, account?.label ?? "", account?.username ?? ""].some((f) => f.toLowerCase().includes(q));
 }

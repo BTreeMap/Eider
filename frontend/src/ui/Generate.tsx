@@ -30,15 +30,7 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
             const raw = await ddg.generate(account.token);
             const fresh = address(raw);
             if (!fresh) throw new Error(`DuckDuckGo returned an unexpected address: ${raw}`);
-            await vault.save({
-                type: "alias",
-                address: fresh,
-                account: account.username,
-                created: Date.now(),
-                label: label.trim(),
-                notes: "",
-                active: true,
-            });
+            await vault.save({ alias: fresh, set: { account: account.username, created: Date.now(), label: label.trim(), active: true } });
             setMade(fresh);
             setLabel("");
         });

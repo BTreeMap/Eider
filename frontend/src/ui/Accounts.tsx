@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ddg } from "../relay.ts";
-import { signedIn, username, type Account, type Username } from "../lib/vault.ts";
+import { signIn, username, type Account, type Username } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { count } from "./format.ts";
 import { Button, Card, Field, Notice } from "./kit.tsx";
@@ -19,7 +19,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
     const name = username(input);
 
     // A known username keeps its label and archive flag and gets the new credentials.
-    const store = (fresh: Pick<Account, "username" | "token" | "email">) => vault.save(signedIn(snap.accounts.get(fresh.username), fresh));
+    const store = (fresh: Pick<Account, "username" | "token" | "email">) => vault.save(signIn(snap.accounts.has(fresh.username), fresh));
 
     const reset = () => {
         setStep({ kind: "closed" });
@@ -111,10 +111,10 @@ function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Acc
                     aria-label={`Name of ${a.username}@duck.com`}
                     placeholder="Name"
                     defaultValue={a.label}
-                    onBlur={(e) => e.target.value !== a.label && run(() => vault.save({ ...a, label: e.target.value.trim() }))}
+                    onBlur={(e) => e.target.value !== a.label && run(() => vault.save({ account: a.username, set: { label: e.target.value.trim() } }))}
                     className={`flex-1 ${INLINE}`}
                 />
-                <Button tone="quiet" disabled={busy} className="min-h-9 shrink-0 px-3" onClick={() => run(() => vault.save({ ...a, archived: !a.archived }))}>
+                <Button tone="quiet" disabled={busy} className="min-h-9 shrink-0 px-3" onClick={() => run(() => vault.save({ account: a.username, set: { archived: !a.archived } }))}>
                     {a.archived ? "Unarchive" : "Archive"}
                 </Button>
             </div>

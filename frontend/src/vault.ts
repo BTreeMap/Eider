@@ -3,7 +3,7 @@ import * as idb from "./idb.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
 import { CursorRejected, Mirror, type Page } from "./lib/sync.ts";
-import { apply, emptyState, firstArrivals, keepsIdentity, overlay, parseBody, type Account, type Alias, type Body, type Row, type Username } from "./lib/vault.ts";
+import { apply, emptyLog, firstArrivals, overlay, parsePatch, view, type Account, type Alias, type Patch, type Row, type State, type Username } from "./lib/vault.ts";
 
 export interface Keys {
     userId: string;
@@ -29,11 +29,11 @@ export class Vault {
     readonly keys: Keys;
     private readonly db: IDBDatabase;
     private readonly mirror: Mirror;
-    private base = emptyState();
+    private base = emptyLog();
     private seen = new Set<string>();
-    private sent: (Body | null)[] = [];
-    private outbox = new Map<number, Body | null>();
-    private view = emptyState();
+    private sent: (Patch | null)[] = [];
+    private outbox = new Map<number, Patch | null>();
+    private state: State = view(emptyLog());
     private error: string | null = null;
     private flushing: Promise<void> = Promise.resolve();
     private listeners = new Set<() => void>();
@@ -44,7 +44,7 @@ export class Vault {
         this.db = db;
         this.mirror = new Mirror(idb.replica(db), {
             replace: (rows) => {
-                this.base = emptyState();
+                this.base = emptyLog();
                 this.seen = new Set();
                 return this.absorb(rows);
             },
@@ -85,12 +85,11 @@ export class Vault {
         this.emit();
     }
 
-    async save(body: Body): Promise<void> {
-        const prev = body.type === "alias" ? this.view.aliases.get(body.address) : undefined;
-        if (prev && body.type === "alias" && !keepsIdentity(prev, body)) throw new Error("An alias keeps its account and creation time.");
-        const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId), JSON.stringify(body));
+    // A save sends only the fields it changes.
+    async save(patch: Patch): Promise<void> {
+        const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId), JSON.stringify(patch));
         const key = await idb.outbox.add(this.db, { ciphertext: encode(ct) });
-        this.outbox.set(key, body);
+        this.outbox.set(key, patch);
         this.emit();
         void this.flush();
     }
@@ -115,14 +114,14 @@ export class Vault {
         if (entries.length) await this.sync();
     }
 
-    private posted(key: number, body: Body | null) {
+    private posted(key: number, patch: Patch | null) {
         this.outbox.delete(key);
-        this.sent.push(body);
+        this.sent.push(patch);
     }
 
-    private async decrypt(row: Row): Promise<Body | null> {
+    private async decrypt(row: Row): Promise<Patch | null> {
         try {
-            return parseBody(await openItem(this.keys.dek, itemAad(this.keys.userId), decode(row.ciphertext)));
+            return parsePatch(await openItem(this.keys.dek, itemAad(this.keys.userId), decode(row.ciphertext)));
         } catch {
             return null;
         }
@@ -131,7 +130,7 @@ export class Vault {
     // Decrypts in parallel, applies in order.
     private async absorb(rows: readonly Row[]) {
         const fresh = firstArrivals(rows, this.seen);
-        for (const body of await Promise.all(fresh.map((r) => this.decrypt(r)))) if (body) apply(this.base, body);
+        for (const patch of await Promise.all(fresh.map((r) => this.decrypt(r)))) if (patch) apply(this.base, patch);
     }
 
     private fail(e: unknown) {
@@ -140,10 +139,10 @@ export class Vault {
     }
 
     private emit() {
-        this.view = overlay(this.base, [...this.sent, ...this.outbox.values()]);
+        this.state = view(overlay(this.base, [...this.sent, ...this.outbox.values()]));
         this.snapshot = {
-            accounts: this.view.accounts,
-            aliases: [...this.view.aliases.values()].sort((a, b) => b.created - a.created),
+            accounts: this.state.accounts,
+            aliases: [...this.state.aliases.values()].sort((a, b) => b.created - a.created),
             pending: this.outbox.size,
             error: this.error,
         };

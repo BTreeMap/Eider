@@ -4,7 +4,6 @@ import { aliasesCsv } from "./export.ts";
 import { address, username, type Alias } from "./vault.ts";
 
 const alias = (over: Partial<Alias>): Alias => ({
-    type: "alias",
     address: address("quiet-river")!,
     account: username("alice")!,
     created: Date.UTC(2026, 11, 17, 12, 30),

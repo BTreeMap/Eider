@@ -47,11 +47,11 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
 function AliasRow({ vault, alias: a, account }: { vault: Vault; alias: Alias; account: Account | undefined }) {
     const { busy, error, run } = useAction();
     const [writing, setWriting] = useState(false);
-    const save = (patch: Partial<Pick<Alias, "label" | "notes">>) => run(() => vault.save({ ...a, ...patch }));
+    const save = (set: Partial<Pick<Alias, "label" | "notes">>) => run(() => vault.save({ alias: a.address, set }));
     const check = () =>
         run(async () => {
             if (!account) throw new Error(`Sign in to ${a.account}@duck.com first.`);
-            await vault.save({ ...a, active: await ddg.status(account.token, a.address) });
+            await vault.save({ alias: a.address, set: { active: await ddg.status(account.token, a.address) } });
         });
 
     return (
