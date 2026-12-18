@@ -1,6 +1,6 @@
 // Test doubles for sync: a server with out-of-order commits, an in-memory replica, tabs.
 import assert from "node:assert/strict";
-import { Mirror, type Fetch, type Head, type Page, type Replica } from "./sync.ts";
+import { CursorRejected, Mirror, type Fetch, type Head, type Page, type Replica } from "./sync.ts";
 import type { Row } from "./vault.ts";
 
 export const row = (seq: number): Row => ({ ciphertext: String(seq) });
@@ -32,13 +32,26 @@ export class Server {
         for (let i = 0; i < n; i++) this.commit(this.insert());
     }
 
+    // A new server secret: every cursor signed before it is rejected.
+    rotate() {
+        this.key++;
+    }
+
+    private key = 0;
+
     page(cursor: string | null): Page & { snap: number[] } {
-        const after = sorted(this.committed).filter((s) => s > Number(cursor ?? 0));
+        let from = 0;
+        if (cursor !== null) {
+            const [key, seq] = cursor.split(".").map(Number);
+            if (key !== this.key) throw new CursorRejected();
+            from = seq;
+        }
+        const after = sorted(this.committed).filter((s) => s > from);
         const items = after.slice(0, this.limit);
         const last = after.length <= this.limit;
         return {
             items: items.map(row),
-            cursor: String(items.at(-1) ?? Number(cursor ?? 0)),
+            cursor: `${this.key}.${items.at(-1) ?? from}`,
             total: last ? this.committed.size : undefined,
             snap: sorted(this.committed),
         };
@@ -124,6 +137,7 @@ export async function randomSchedules(seeds: number, replicas: (seed: number) =>
                 if (r < 0.5) server.insert();
                 else if (server.pending.size) server.commit([...server.pending][Math.floor(rand() * server.pending.size)]);
                 if (rand() < 0.1) tabs[0] = new Tab(handles[0], server, delay); // reload
+                if (rand() < 0.05) server.rotate();
                 await delay();
             }
             for (const s of [...server.pending]) server.commit(s);

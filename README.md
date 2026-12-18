@@ -34,7 +34,7 @@ docker compose run --rm eider invite
 
 Open the site, choose **Use an invite** and paste the invite. Then add a second passkey under **Settings**: without one, losing your only passkey loses the list. Then sign in to a Duck account to start making aliases. When DuckDuckGo rejects an account's token later, sign in to it again the same way; Eider updates the account in place.
 
-Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out and gives the relay a new key, but the vault is unaffected.
+Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out, voids unused invites, gives the relay a new key and makes each device download the vault again on its next sync. The vault itself is unaffected.
 
 ## Configuration
 

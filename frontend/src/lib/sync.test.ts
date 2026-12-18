@@ -76,6 +76,37 @@ test("two tabs fetching the same page save it once", async () => {
     assert.deepEqual(seqs(a.view), [1, 2, 3]);
 });
 
+test("a rejected cursor resets once and resyncs everything", async () => {
+    const server = new Server(2);
+    const replica = new MemReplica();
+    const tab = new Tab(replica, server);
+    server.add(3);
+    await tab.sync();
+    server.rotate();
+    server.add(1);
+    await tab.sync();
+    assert.deepEqual(seqs(tab.view), [1, 2, 3, 4]);
+    assert.deepEqual(seqs(replica.rows), [1, 2, 3, 4]);
+    const reloaded = new Tab(replica, server);
+    await reloaded.sync();
+    assert.deepEqual(seqs(reloaded.view), [1, 2, 3, 4], "the replica's new cursor is accepted");
+});
+
+test("a cursor rejected twice in one sync fails it", async () => {
+    const server = new Server(1);
+    const replica = new MemReplica();
+    server.add(3);
+    await new Tab(replica, server).sync();
+    const mirror = new Mirror(replica, { replace: () => {}, extend: () => {} });
+    await assert.rejects(
+        mirror.sync(async (c) => {
+            if (c !== null) server.rotate();
+            return server.page(c);
+        }),
+        /disagree/,
+    );
+});
+
 test("a second mismatch fails the sync and leaves an ordered replica", async () => {
     const server = new Server(2);
     const replica = new MemReplica();

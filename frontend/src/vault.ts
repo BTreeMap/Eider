@@ -1,8 +1,8 @@
-import { api, explain } from "./api.ts";
+import { api, ApiError, explain } from "./api.ts";
 import * as idb from "./idb.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
-import { Mirror, type Page } from "./lib/sync.ts";
+import { CursorRejected, Mirror, type Page } from "./lib/sync.ts";
 import { apply, emptyState, keepsIdentity, overlay, parseBody, type Account, type Alias, type Body, type Row, type Username } from "./lib/vault.ts";
 
 export interface Keys {
@@ -19,7 +19,10 @@ export interface Snapshot {
     error: string | null;
 }
 
-const fetchPage = (cursor: string | null) => api<Page>("GET", cursor ? `/items?cursor=${cursor}` : "/items");
+const fetchPage = (cursor: string | null) =>
+    api<Page>("GET", cursor ? `/items?cursor=${cursor}` : "/items").catch((e) => {
+        throw e instanceof ApiError && e.status === 400 && e.code === "cursor" ? new CursorRejected() : e;
+    });
 
 // What the user sees: the server rows in order, then rows posted since the last sync began, then the outbox.
 export class Vault {

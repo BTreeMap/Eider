@@ -29,6 +29,15 @@ export interface Sink {
 
 export type Fetch = (cursor: string | null) => Promise<Page>;
 
+// The server no longer accepts the stored cursor, e.g. after its secret changed.
+export class CursorRejected extends Error {
+    constructor() {
+        super("The server rejected the sync cursor.");
+    }
+}
+
+const DISAGREE = "Sync failed: this device and the server disagree. Reload to try again.";
+
 export class Mirror {
     private head: Head | null = null;
     private count = 0;
@@ -53,7 +62,15 @@ export class Mirror {
         let resets = 0;
         for (;;) {
             const head = this.head!;
-            const page = await fetch(head.cursor);
+            let page: Page;
+            try {
+                page = await fetch(head.cursor);
+            } catch (e) {
+                if (!(e instanceof CursorRejected) || head.cursor === null) throw e;
+                if (resets++) throw new Error(DISAGREE, { cause: e });
+                await this.reset();
+                continue;
+            }
             if (page.total === undefined && page.items.length === 0) throw new Error("Sync failed: the server sent an empty page.");
             const next = await this.replica.append(head, page.items, page.cursor);
             if (!next) {
@@ -66,10 +83,14 @@ export class Mirror {
             if (page.total === undefined) continue;
             if (page.total === this.count) return;
             // A row committed behind the cursor, or the replica is damaged: start over, once.
-            if (resets++) throw new Error("Sync failed: this device and the server disagree. Reload to try again.");
-            this.head = await this.replica.reset();
-            this.count = 0;
-            await this.sink.replace([]);
+            if (resets++) throw new Error(DISAGREE);
+            await this.reset();
         }
+    }
+
+    private async reset() {
+        this.head = await this.replica.reset();
+        this.count = 0;
+        await this.sink.replace([]);
     }
 }
