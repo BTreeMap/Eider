@@ -1,0 +1,35 @@
+{
+  "cred": {
+    "cred": {
+      "type_": "ES256",
+      "key": {
+        "EC_EC2": {
+          "curve": "SECP256R1",
+          "x": "6FtSGwrpJcGo4K-4iZpzulwQXxZj-6XtmwQxS9SyEUg",
+          "y": "rGPEVQp_Q3t-5kk1dQ34bSnObQt97l-_QkD6gWxE7Qs"
+        }
+      }
+    },
+    "counter": 0,
+    "cred_id": "u3Lw5w1yQ0e8kq2mGmWb0g",
+    "extensions": {
+      "appid": "NotRequested",
+      "cred_props": "Ignored",
+      "cred_protect": "Ignored",
+      "hmac_create_secret": "NotRequested"
+    },
+    "transports": [
+      "hybrid",
+      "internal"
+    ],
+    "attestation": {
+      "data": "None",
+      "metadata": "None"
+    },
+    "backup_state": true,
+    "user_verified": true,
+    "backup_eligible": true,
+    "attestation_format": "none",
+    "registration_policy": "required"
+  }
+}

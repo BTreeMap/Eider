@@ -145,3 +145,29 @@ pub async fn revoke(pool: &PgPool, user: UserId, id: &[u8]) -> Result<Revoked, s
         (false, false) => Revoked::NotFound,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use webauthn_rs::prelude::Passkey;
+
+    // Stored rows as webauthn-rs writes them today (ES256 is what synced passkeys use).
+    // A dependency bump that cannot read them would lock every user out.
+    const STORED: [(&str, &str); 2] = [
+        ("RS256", include_str!("fixtures/passkey-rs256.json")),
+        ("ES256", include_str!("fixtures/passkey-es256.json")),
+    ];
+
+    #[test]
+    fn stored_passkeys_still_parse() {
+        for (alg, json) in STORED {
+            let stored: serde_json::Value = serde_json::from_str(json).unwrap();
+            let passkey: Passkey = serde_json::from_value(stored.clone())
+                .unwrap_or_else(|e| panic!("{alg} passkey no longer parses: {e}"));
+            assert_eq!(
+                serde_json::to_value(&passkey).unwrap(),
+                stored,
+                "{alg} passkey is written as it was stored"
+            );
+        }
+    }
+}
