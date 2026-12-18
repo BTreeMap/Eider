@@ -11,6 +11,7 @@ FROM rust:1.100.1-slim-trixie AS backend
 WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml build.rs ./
 COPY src ./src
+COPY migrations ./migrations
 COPY --from=frontend /app/frontend/dist ./frontend/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \

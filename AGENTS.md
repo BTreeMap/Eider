@@ -22,7 +22,8 @@ Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server se
 | `src/seal.rs` | HPKE open of sealed relay fields, sealed replies |
 | `src/keys.rs` | All keys derived from `EIDER_SERVER_SECRET` via `blake3::derive_key` |
 | `src/auth.rs` | Passkey ceremonies in signed tokens, session claims and freshness, cookie |
-| `src/db/` | Schema (`schema.sql`, applied idempotently on boot), queries |
+| `migrations/` | Schema as sqlx migrations, run on boot under advisory lock |
+| `src/db/` | Queries |
 | `src/api/` | Routes: auth, vault sync, relay, embedded assets |
 | `src/ddg.rs` | DuckDuckGo API client |
 | `frontend/src/lib/` | Pure core, tested with `node --test`: crypto, sealing, vault model, sync |
@@ -36,7 +37,8 @@ Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server se
 - Items append-only. No UPDATE, DELETE or TRUNCATE on `items`. No DELETE or TRUNCATE on `credentials`. Triggers enforce.
 - Edit = append. Rows carry only ciphertext; identity lives inside plaintext: alias by `Address`, account by `Username` (branded types, built only via `address()`/`username()`). Newest valid row per identity wins; undecryptable or malformed rows skipped (`parseBody` validates every field). No ids, no versions. Alias `account` = username. Adding known account again refreshes token in place (`signedIn`); no separate re-sign-in UI. `seq` (bigint) stays server-side except inside signed cursor; client keeps server order via auto-increment IndexedDB keys. Item AAD = user id.
 - Passkeys (via PRF) only way to open vault. No recovery code, no other bypass. User exists while user has credential row.
-- No deployment exists yet. Change schema and API to what is right. No migrations, no backward compatibility, until owner says deployment exists.
+- No deployment exists yet. Change schema and API to what is right: edit `migrations/0001_initial.sql` in place, no compatibility code. Once owner confirms deployment: never edit applied migration (checksum mismatch stops boot); each schema change = new numbered migration.
+- Persistent formats, change only with migration plan: schema, item plaintext JSON, item AAD (user id), PRF salt, HKDF info, AES-KW wrap, IndexedDB stores (outbox survives upgrades), stored `Passkey` JSON (fixtures in `src/db/credentials.rs`), rpId.
 - No alias deactivation in UI. If ever added: flag on permanent record.
 - No per-session or per-request server state. Ceremonies, cursors, sessions, invites are signed tokens.
 - Issue sessions only right after passkey assertion; sessions carry `iat`. Adding or revoking passkey requires session younger than `FRESH_TTL` (`FreshSession`). Nothing refreshes session without assertion. Reauth is ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps old session. One active passkey always remains. Passkey prompt and ceremony token share `CEREMONY_TTL` (30 s), login and registration alike.
