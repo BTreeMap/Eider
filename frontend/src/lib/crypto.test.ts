@@ -54,14 +54,14 @@ test("items are AES-256-GCM with iv first, tag last and the user id as aad", asy
     d.setAAD(Buffer.from("user-1"));
     d.setAuthTag(ct.subarray(ct.length - 16));
     const pt = Buffer.concat([d.update(ct.subarray(12, ct.length - 16)), d.final()]);
-    assert.equal(pt.length, 512);
+    assert.equal(pt.length, 256);
     assert.equal(pt.toString().trimEnd(), json);
     assert.ok(pt.subarray(json.length).every((b) => b === 0x20));
 });
 
-test("padding hides lengths inside 512-byte buckets and round-trips exactly", async () => {
+test("padding hides lengths inside 256-byte buckets and round-trips exactly", async () => {
     const dek = await newDek();
-    for (const [n, bucket] of [[0, 512], [1, 512], [511, 512], [512, 1024], [1023, 1024], [1024, 1536]]) {
+    for (const [n, bucket] of [[0, 256], [1, 256], [255, 256], [256, 512], [511, 512], [512, 768]]) {
         const json = "x".repeat(n);
         const ct = await sealItem(dek, "u", json);
         assert.equal(ct.length, 12 + bucket + 16, `length ${n}`);
