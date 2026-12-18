@@ -67,6 +67,38 @@ test("outbox keeps insertion order and removes by key", async () => {
     assert.deepEqual(seqs(entries.map(([, r]) => r)), [3, 2]);
 });
 
+test("an upgrade keeps unsent edits and rebuilds the replica", async () => {
+    const name = fresh();
+    const old = await new Promise<IDBDatabase>((resolve) => {
+        const req = indexedDB.open(name, 2);
+        req.onupgradeneeded = () => {
+            req.result.createObjectStore("rows", { autoIncrement: true }).add(row(1));
+            req.result.createObjectStore("outbox", { autoIncrement: true }).add(row(9));
+            req.result.createObjectStore("cursor");
+        };
+        req.onsuccess = () => resolve(req.result);
+    });
+    old.close();
+    const db = await idb.open(name);
+    assert.deepEqual([...db.objectStoreNames].sort(), ["meta", "outbox", "rows"]);
+    assert.deepEqual(seqs((await idb.outbox.entries(db)).map(([, r]) => r)), [9]);
+    assert.deepEqual((await idb.replica(db).load()).rows, []);
+});
+
+test("an open database steps aside for a newer version", async () => {
+    const name = fresh();
+    const db = await idb.open(name);
+    let closed = false;
+    const close = db.close.bind(db);
+    db.close = () => ((closed = true), close());
+    await new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open(name, 99);
+        req.onblocked = () => reject(new Error("upgrade blocked"));
+        req.onsuccess = () => (req.result.close(), resolve());
+    });
+    assert.ok(closed);
+});
+
 test("random schedules over IndexedDB keep every invariant", async () => {
     await randomSchedules(100, async () => {
         const name = fresh();

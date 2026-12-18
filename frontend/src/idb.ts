@@ -3,18 +3,29 @@ import type { Row } from "./lib/vault.ts";
 
 const EMPTY: Head = { cursor: null, tag: "" };
 
+const VERSION = 3;
+
 // rows and outbox use auto-increment keys, so key order is arrival order.
+// An upgrade rebuilds the replica, a cache the next sync refills, and keeps the outbox: its rows are unsent edits.
 export function open(name: string): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-        const req = indexedDB.open(name, 3);
+        const req = indexedDB.open(name, VERSION);
         req.onupgradeneeded = () => {
             const db = req.result;
-            for (const s of Array.from(db.objectStoreNames)) db.deleteObjectStore(s);
+            for (const s of Array.from(db.objectStoreNames)) if (s !== "outbox") db.deleteObjectStore(s);
             db.createObjectStore("rows", { autoIncrement: true });
-            db.createObjectStore("outbox", { autoIncrement: true });
             db.createObjectStore("meta");
+            if (!db.objectStoreNames.contains("outbox")) db.createObjectStore("outbox", { autoIncrement: true });
         };
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => {
+            const db = req.result;
+            // A newer page wants to upgrade: step aside rather than block it. Unsent edits are already in the outbox.
+            db.onversionchange = () => {
+                db.close();
+                if (typeof location !== "undefined") location.reload();
+            };
+            resolve(db);
+        };
         req.onerror = () => reject(req.error);
     });
 }
