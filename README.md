@@ -34,7 +34,21 @@ docker compose run --rm eider invite
 
 Open the site, choose **Use an invite** and paste the invite. Then add a second passkey under **Settings**: without one, losing your only passkey loses the list. Then sign in to a Duck account to start making aliases. When DuckDuckGo rejects an account's token later, sign in to it again the same way; Eider updates the account in place.
 
+Choose `EIDER_RP_ID` once. Every passkey is bound to it, so changing it later locks every vault for good. `EIDER_ORIGIN` can change as long as its host stays within the relying party ID; setting the ID to a parent domain (`example.com`) leaves room to move between subdomains, but lets every subdomain of it use these passkeys.
+
 Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out, voids unused invites, gives the relay a new key and makes each device download the vault again on its next sync. The vault itself is unaffected.
+
+## Backups
+
+Back up the database. It holds every vault, as ciphertext, and every passkey's public key; the server secret is not needed to restore it. The server applies schema migrations itself on start.
+
+After restoring a backup, run this once before starting the server:
+
+```sql
+SELECT setval(pg_get_serial_sequence('items', 'seq'), (SELECT coalesce(max(seq), 0) FROM items) + 4294967296);
+```
+
+Rows written after the backup are gone from the server but may still be on people's devices. Moving the row counter past every number used before keeps new rows from reusing those numbers, so each device sees that its copy differs and downloads the vault again. Passkeys added after the backup are gone too; their owners sign in with an older one.
 
 ## Configuration
 
@@ -42,7 +56,7 @@ Keep `EIDER_SERVER_SECRET` stable. Changing it signs everyone out, voids unused 
 |---|---|---|
 | `DATABASE_URL` | yes | PostgreSQL 18 or later connection string |
 | `EIDER_SERVER_SECRET` | yes | Any string of 32 bytes or more; every server key is derived from it |
-| `EIDER_RP_ID` | yes | Passkey relying party ID: the site's domain, e.g. `eider.example.com` |
+| `EIDER_RP_ID` | yes | Passkey relying party ID, e.g. `eider.example.com`. Permanent: see above |
 | `EIDER_ORIGIN` | yes | Exact origin users load, e.g. `https://eider.example.com` |
 | `EIDER_LISTEN_ADDR` | no | Default `0.0.0.0:8080` |
 | `DATABASE_MAX_CONNECTIONS` | no | Default `8` |
