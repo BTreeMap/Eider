@@ -12,7 +12,7 @@ cd frontend && npm ci && npm run verify   # lint, test, build
 PROVERIF=... TLA2TOOLS=... verify/run.sh   # TLC, ProVerif, Kani; see verify/README.md
 ```
 
-Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server serves placeholder page. Integration tests need PostgreSQL 18 (`docker compose up -d postgres` plus published port, or CI service).
+Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server serves placeholder page. Integration tests need PostgreSQL 18+ (`docker compose up -d postgres` plus published port, or CI service).
 
 ## Layout
 
@@ -35,19 +35,21 @@ Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server se
 
 - Server never sees plaintext vault data, PRF output, KEKs or DEKs. Build passkey JSON sent to server field by field.
 - Items append-only. No UPDATE, DELETE or TRUNCATE on `items`. No DELETE or TRUNCATE on `credentials`. Triggers enforce.
-- Edit = append one change row (`Patch`): `{"alias"|"account": id, "set": {changed fields}}`. Identity lives inside plaintext: alias by `Address`, account by `Username` (branded types, built only via `address()`/`username()`). Fold in server order: each field takes newest value; alias `account` and `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`); rest defaults. Row accepted whole or skipped whole (`parsePatch`); unknown fields and item kinds ignored. Fields only added, never retyped: new meaning = new name. No ids, no versions. Writers send only changed fields. Adding known account again sends fresh credentials only (`signIn`); no separate re-sign-in UI. Rows padded to 256-byte buckets. `seq` (bigint) stays server-side except inside signed cursor; client keeps server order via auto-increment IndexedDB keys. Item AAD = user id.
-- Passkeys (via PRF) only way to open vault. No recovery code, no other bypass. User exists while user has credential row.
-- No deployment exists yet. Change schema and API to what is right: edit `migrations/0001_initial.sql` in place, no compatibility code. Once owner confirms deployment: never edit applied migration (checksum mismatch stops boot); each schema change = new numbered migration.
-- Persistent formats, change only with migration plan: schema, change row JSON (`Patch`) and its fold rules, 256-byte padding, item AAD (user id), PRF salt, HKDF info, AES-KW wrap, IndexedDB stores (outbox survives upgrades), stored `Passkey` JSON (fixtures in `src/db/credentials.rs`), rpId.
+- Every save (create or edit) = append one change row (`Patch`): `{"alias"|"account": id, "set": {changed fields}}`. Writers send only changed fields. Identity lives inside plaintext: alias by `Address`, account by `Username` (branded types, built only via `address()`/`username()`). No item ids or versions in plaintext.
+- Fold (`apply`, `view`), in server order: each field takes newest value; alias `account` and `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`); other fields default. Row accepted whole or skipped whole (`parsePatch`); unknown fields and item kinds ignored. Fields only added, never retyped: new meaning = new name. Adding known account again sends fresh credentials only (`signIn`); no separate re-sign-in UI.
+- Row on wire: AES-GCM, AAD = user id, plaintext padded to 256-byte buckets. `seq` (bigint) stays server-side except inside signed cursor; client keeps server order via auto-increment IndexedDB keys.
+- Passkeys (via PRF) only way to open vault. No recovery code, no other bypass. No users table: user = `user_id` on credential rows; each invite use mints new one.
+- Persistent formats: schema, `Patch` JSON and fold rules, row padding and AAD, PRF salt, HKDF info, AES-KW wrap, IndexedDB stores (outbox survives upgrades), stored `Passkey` JSON (fixtures in `src/db/fixtures/`), rpId.
+- No deployment exists yet. Change any persistent format to what is right: edit `migrations/0001_initial.sql` in place, no compatibility code. Once owner confirms deployment: never edit applied migration (checksum mismatch stops boot); schema change = new numbered migration; other format change = old data still readable, with plan.
 - No alias deactivation in UI. If ever added: flag on permanent record.
 - No per-session or per-request server state. Ceremonies, cursors, sessions, invites are signed tokens.
-- Issue sessions only right after passkey assertion; sessions carry `iat`. Adding or revoking passkey requires session younger than `FRESH_TTL` (`FreshSession`). Nothing refreshes session without assertion. Reauth is ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps old session. One active passkey always remains. Passkey prompt and ceremony token share `CEREMONY_TTL` (30 s), login and registration alike.
+- Issue sessions only right after passkey assertion, never refresh otherwise; sessions carry `iat`. Adding or revoking passkey requires session younger than `FRESH_TTL` (`FreshSession`). Reauth is ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps old session. One active passkey always remains. Passkey prompt and ceremony token share `CEREMONY_TTL` (30 s), login and registration alike.
 - Types carry auth. `UserId` built only in `auth`; vault queries take `UserId`. `Asserted` built only by `verify_login`/`verify_registration`; cookie only via `issue_session(&Asserted)`. No new constructors outside `auth`; test-only ones behind `integration` feature.
 - Time and input checks are small pure fns with Kani harness (`fresh_at`, `expiry`, `live`, `split_tag`, `within_window`, `duck_local`). New check of that kind: pure fn plus harness plus `kani::cover!`.
-- Sync: page rows and cursor saved in one IndexedDB transaction, only if head tag unchanged (`Replica.append`). Never split. Cursor rejected (400 `cursor`, e.g. new secret) = `CursorRejected`: reset once, like count mismatch. Vault view = fold(server rows, sent, outbox). Row counts once, at first arrival of its IV (`firstArrivals`): re-posts and replays change nothing.
-- Models in `verify/` mirror code. Change auth flow, relay sealing, revoke SQL, page query or sync: update model same commit, run `verify/run.sh`. Each model keeps broken variant that must fail. Sync tests in `frontend/src/lib/sync.test.ts` mirror `Sync.tla`.
+- Sync: page rows and cursor saved in one IndexedDB transaction, only if head tag unchanged (`Replica.append`). Never split. Cursor rejected (400 `cursor`, e.g. new secret) = `CursorRejected`: reset once, like count mismatch. Vault view = fold over server rows, then sent, then outbox. Row applies once, at first arrival of its IV (`firstArrivals`): re-posts and replays change nothing.
+- Models in `verify/` mirror code. Change auth flow, relay sealing, revoke SQL, page query or sync: update model same commit, run `verify/run.sh`. Each model keeps broken variant that must fail. Sync tests in `frontend/src/lib/sync.test.ts` and `frontend/src/idb.test.ts` mirror `Sync.tla`.
 - Browser crypto and wire format use standard primitives (WebCrypto, HPKE RFC 9180). Server-internal hashing, MACs, KDFs use BLAKE3.
-- `frontend/src/lib/` imports nothing outside itself, uses `.ts` extensions so tests run unbundled.
+- `frontend/src/lib/` imports no app code outside itself (npm packages fine), uses `.ts` extensions so tests run unbundled.
 - `seal::tests::opens_browser_envelope` pins sealed envelope format. Format changed on purpose: regenerate from `frontend/src/lib/seal.ts`.
 
 ## Style
