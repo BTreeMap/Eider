@@ -5,7 +5,7 @@ import { decode, encode } from "./b64.ts";
 import { random } from "./crypto.ts";
 import { openReply, seal } from "./seal.ts";
 import { mailto, replyAddress } from "./compose.ts";
-import { address, apply, emptyState, keepsIdentity, overlay, parseBody, signedIn, username, type Alias } from "./vault.ts";
+import { address, apply, emptyState, firstArrivals, keepsIdentity, overlay, parseBody, signedIn, username, type Alias } from "./vault.ts";
 
 test("base64url round trip", () => {
     for (const n of [0, 1, 2, 3, 31, 32, 33]) {
@@ -81,6 +81,15 @@ test("the newest row per identity wins", () => {
     apply(s, alias({ label: "two" }));
     assert.equal(s.aliases.size, 2);
     assert.equal(s.aliases.get(address("quiet-river")!)!.label, "two");
+});
+
+test("a save posted twice counts only where it first arrived", () => {
+    const save = (iv: string, rest: string) => ({ ciphertext: iv.padEnd(16, "A") + rest });
+    const [v1, v2] = [save("first", "label-one"), save("second", "label-two")];
+    const seen = new Set<string>();
+    assert.deepEqual(firstArrivals([v1, v2], seen), [v1, v2]);
+    assert.deepEqual(firstArrivals([v1, save("third", "x")], seen), [save("third", "x")], "a late copy of v1 is ignored, so v2 stays newest");
+    assert.deepEqual(firstArrivals([v1], new Set()), [v1], "a fresh set starts over, as after a reset");
 });
 
 test("pending edits win over server rows without changing them", () => {

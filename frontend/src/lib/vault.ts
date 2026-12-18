@@ -48,6 +48,18 @@ export interface Row {
     ciphertext: string;
 }
 
+// The first 16 base64url characters are the item's random 96-bit IV, unique to one save.
+// A row whose IV was seen before is the same save posted again (two tabs, a retry, a replay):
+// it takes effect only where it first arrived. Marks the rows it returns as seen.
+export function firstArrivals(rows: readonly Row[], seen: Set<string>): Row[] {
+    return rows.filter((r) => {
+        const iv = r.ciphertext.slice(0, 16);
+        if (seen.has(iv)) return false;
+        seen.add(iv);
+        return true;
+    });
+}
+
 export interface State {
     accounts: Map<Username, Account>;
     aliases: Map<Address, Alias>;
