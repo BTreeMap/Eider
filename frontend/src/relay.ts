@@ -44,7 +44,8 @@ export const ddg = {
         return (await call<{ address: string }>("generate", { token })).body.address;
     },
 
-    async status(token: string, address: string): Promise<boolean | null> {
-        return (await call<{ active: boolean | null }>("status", { token }, { address })).body.active;
+    // Turns forwarding on or off at DuckDuckGo; null when the address is not on this account.
+    async setActive(token: string, address: string, active: boolean): Promise<boolean | null> {
+        return (await call<{ active: boolean | null }>("status", { token, active }, { address })).body.active;
     },
 };

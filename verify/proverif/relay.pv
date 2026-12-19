@@ -13,8 +13,9 @@
    function). The attacker can seal its own envelopes and call any endpoint.
 
    Not modeled: the fields sent in clear by design (Duck usernames, alias
-   addresses, status answers), the status endpoint, and the timestamp, so a
-   replay of an envelope to the same path within five minutes is not excluded.
+   addresses, status answers), the status endpoint (it seals the token with
+   the requested state the same way), and the timestamp, so a replay of an
+   envelope to the same path within five minutes is not excluded.
 
    leak_server_key = true hands the attacker s: recorded traffic is then
    expected to open, as the README states. *)

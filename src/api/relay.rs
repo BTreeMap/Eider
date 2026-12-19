@@ -153,6 +153,13 @@ pub struct StatusReq {
     sealed: String,
 }
 
+// Sealed with the token, so a proxy in the path cannot flip the requested state.
+#[derive(Deserialize)]
+struct SetActive {
+    token: String,
+    active: bool,
+}
+
 #[derive(Serialize)]
 pub struct StatusBody {
     active: Option<bool>,
@@ -164,7 +171,7 @@ pub async fn status(
     Json(req): Json<StatusReq>,
 ) -> Result<Json<StatusBody>, ApiError> {
     admit(&app)?;
-    let (Token { token }, _) = open(&app, &req.sealed, "/api/v1/ddg/status")?;
+    let (SetActive { token, active }, _) = open(&app, &req.sealed, "/api/v1/ddg/status")?;
     let local = req
         .address
         .strip_suffix("@duck.com")
@@ -172,7 +179,7 @@ pub async fn status(
     if !duck_local(local, true) {
         return Err(ApiError::BadRequest("address"));
     }
-    let active = app.ddg.status(&token, local).await?;
+    let active = app.ddg.set_active(&token, local, active).await?;
     Ok(Json(StatusBody { active }))
 }
 

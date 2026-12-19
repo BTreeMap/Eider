@@ -21,7 +21,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Browser holds every key. PRF (salt SHA-256("eider prf v1")) → HKDF ("eider kek v1") → KEK. KEK wraps one random DEK per user (AES-KW). DEK seals rows: AES-256-GCM, random 96-bit IV, AAD = user id, plaintext padded to 256-byte buckets.
 - Server never sees plaintext, PRF output, KEK or DEK. Build passkey JSON sent to server field by field.
 - Identity lives inside plaintext (alias `Address`, account `Username`); no ids or versions outside ciphertext. Padding makes create, edit, status, sign-in rows same size.
-- Relay: DuckDuckGo refuses browser calls, so server relays. Access token and passphrase sealed with HPKE (RFC 9180) to server key; username, alias address, status answer travel clear. Relay keeps nothing. `seal::tests::opens_browser_envelope` pins envelope; changed on purpose = regenerate from `frontend/src/lib/seal.ts`.
+- Relay: DuckDuckGo refuses browser calls, so server relays. Access token and passphrase sealed with HPKE (RFC 9180) to server key; username, alias address, status answer travel clear. Status endpoint sets forwarding (DuckDuckGo `PUT email/addresses`): requested `active` sealed with token, so proxy cannot flip it. Relay keeps nothing. `seal::tests::opens_browser_envelope` pins envelope; changed on purpose = regenerate from `frontend/src/lib/seal.ts`.
 - Crypto split: browser and wire = standard primitives (WebCrypto, HPKE). Server-internal hash, MAC, KDF = BLAKE3; every server key via `blake3::derive_key` from `EIDER_SERVER_SECRET` (`keys.rs`).
 - Passkeys only way in. No recovery code, no bypass.
 - Stay unlocked (device switch, default on): unlock stores keys in IndexedDB (`kept`), CryptoKeys non-extractable; page load reopens vault from them before first render. Delete on Lock, switch off, or 401 at reopen (`Vault.open` rethrows unauthorized; other errors show cached vault).
@@ -36,7 +36,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Row applies once, at first arrival of its IV (`firstArrivals`). Retries and replays change nothing.
 - Sync: page rows plus cursor saved in one IndexedDB transaction, only if head tag unchanged (`Replica.append`). Never split. Rejected cursor (400 `cursor`) or count mismatch = reset once (`CursorRejected`). View = fold over server rows, then sent, then outbox.
 - `seq` stays server-side except inside signed cursor; client keeps order via auto-increment IndexedDB keys. README restore step moves `seq` past old values so clients reset; keep it valid.
-- No alias deactivation in UI. If ever added: flag on permanent record.
+- Deactivate and reactivate go through DuckDuckGo; its answer saved as alias `active` on permanent record.
 
 ## 3. Server keeps no session or request state
 
@@ -90,7 +90,8 @@ Controls:
 Behavior:
 - Picker only with more than one active account; alias rows name account only with more than one account. Picker default: Settings pin, else this device's last pick, else account of newest alias.
 - Archive hides, nothing more: no DuckDuckGo call, archived aliases still forward. Alias and account archive independently: archived account leaves picker and account list; its aliases stay as they are. Archived items below list behind `Disclosure` ("N archived"), open at start only when nothing else to show. Search covers them. All accounts archived: New alias says so, links to accounts.
-- Confirm via `useConfirm`: one modal `<dialog>`; Escape, backdrop, Cancel = no. Asks before archiving ("Don't ask again" turns off switch `archive`) and revoking passkey. Destructive ask (revoke): `danger` tone, focus starts on Cancel, always asks, never skippable. Undo actions (unarchive) never ask. No native `confirm()`.
+- Status tag = DuckDuckGo's last answer, static; updates on deactivate or reactivate. Power icon toggles; hidden when alias not on account.
+- Confirm via `useConfirm`: one modal `<dialog>`; Escape, backdrop, Cancel = no. Asks before archiving ("Don't ask again" turns off switch `archive`), deactivating, revoking passkey. Destructive ask (deactivate, revoke): `danger` tone, focus starts on Cancel, always asks, never skippable. Undo actions (unarchive, reactivate) never ask. No native `confirm()`.
 - Opinionated behavior = per-device preference with control in Settings "This device"; never synced, never vault data. `local.ts` keys: `stay`, `prompt`, `sites`, `archive` (on unless "off"); `returning` (prompt on load, not after Lock; dismissed prompt leaves button, no error); `account.<userId>` (last pick); `pin.<userId>` (fixed default; picks then not remembered).
 - Site check (switch `sites`, default on): Site must be what browser accepts as host of `https://<site>/` (`webAddress`). Pasted link keeps host; stored as typed, lowercased, never parser's rewrite (no punycode). Only edits made on this device checked, on blur or New alias, never while typing; synced values shown as is. Empty allowed. Off = free text, no cleanup.
 - Write from alias: DuckDuckGo relay address `recipient_at_domain_alias@duck.com` (`replyAddress`) via `mailto()`. Mail must leave from account's forwarding inbox; say so.

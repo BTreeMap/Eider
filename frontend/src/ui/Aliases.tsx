@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Archive, ArchiveRestore, Mail, RefreshCw } from "lucide-react";
+import { Archive, ArchiveRestore, LoaderCircle, Mail, Power } from "lucide-react";
 import { isOn } from "../local.ts";
 import { ddg } from "../relay.ts";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
@@ -78,11 +78,15 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
         const ask = { title: `Archive ${a.address}?`, body: "It moves below your list and keeps forwarding mail. You can unarchive it any time.", action: "Archive", skip: "archive" } as const;
         if (a.archived || (await confirm(ask))) save({ archived: !a.archived });
     };
-    const check = () =>
+    // Deactivating stops mail, so it always asks; reactivating only brings mail back.
+    const forwarding = async () => {
+        const ask = { title: `Deactivate ${a.address}?`, body: "DuckDuckGo stops forwarding mail sent to it. You can reactivate it here any time.", action: "Deactivate", danger: true };
+        if (a.active && !(await confirm(ask))) return;
         run(async () => {
             if (!account) throw new Error(`Sign in to ${a.account}@duck.com first.`);
-            await vault.save({ alias: a.address, set: { active: await ddg.status(account.token, a.address) } });
+            await vault.save({ alias: a.address, set: { active: await ddg.setActive(account.token, a.address, !a.active) } });
         });
+    };
 
     return (
         <li>
@@ -134,10 +138,15 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
                     <span className="min-w-0 flex-1 truncate" title={meta}>
                         {meta}
                     </span>
-                    <Status active={a.active} busy={busy} onCheck={check} />
+                    <Status active={a.active} />
                     <IconButton label={`Write from ${a.address}`} aria-expanded={writing} className={writing ? "text-ink" : ""} onClick={() => setWriting(!writing)}>
                         <Mail size={16} aria-hidden />
                     </IconButton>
+                    {a.active !== null && (
+                        <IconButton label={a.active ? `Deactivate ${a.address}` : `Reactivate ${a.address}`} title={a.active ? "Deactivate" : "Reactivate"} disabled={busy} onClick={() => void forwarding()}>
+                            {busy ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden /> : <Power size={16} aria-hidden />}
+                        </IconButton>
+                    )}
                     <IconButton label={a.archived ? `Unarchive ${a.address}` : `Archive ${a.address}`} title={a.archived ? "Unarchive" : "Archive"} disabled={busy} className={ROW_ICON} onClick={() => void archive()}>
                         {a.archived ? <ArchiveRestore size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
                     </IconButton>
@@ -152,18 +161,7 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
 
 const TONE = { true: "bg-success-bg text-success", false: "bg-pending-bg text-pending", null: "bg-danger-bg text-danger" } as const;
 
-// DuckDuckGo's last answer, as a tag; tapping it asks again.
-function Status({ active, busy, onCheck }: { active: boolean | null; busy: boolean; onCheck: () => void }) {
-    const status = statusText(active);
-    return (
-        <button
-            onClick={onCheck}
-            disabled={busy}
-            aria-label={`${status}. Check again`}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${TONE[String(active) as keyof typeof TONE]}`}
-        >
-            <RefreshCw size={12} className={busy ? "motion-safe:animate-spin" : ""} aria-hidden />
-            {status}
-        </button>
-    );
+// DuckDuckGo's last answer. It updates whenever this alias is deactivated or reactivated.
+function Status({ active }: { active: boolean | null }) {
+    return <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${TONE[String(active) as keyof typeof TONE]}`}>{statusText(active)}</span>;
 }
