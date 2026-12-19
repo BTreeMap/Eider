@@ -1,5 +1,6 @@
 import type { Head, Replica } from "./lib/sync.ts";
 import type { Row } from "./lib/vault.ts";
+import type { Keys } from "./vault.ts";
 
 const EMPTY: Head = { cursor: null, tag: "" };
 
@@ -91,4 +92,38 @@ export const outbox = {
             t.objectStore("outbox").delete(key);
             return () => undefined;
         }),
+};
+
+// The unlocked keys, kept while "Stay unlocked" is on so a reload skips the passkey. A CryptoKey is stored as
+// an object, so the DEK and KEK stay non-extractable. One record per browser; Lock deletes it. Storage can
+// be unavailable; then the device just asks for a passkey.
+function device(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open("eider", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("keys");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+async function onDevice<T>(mode: IDBTransactionMode, body: (s: IDBObjectStore) => IDBRequest | void): Promise<T | undefined> {
+    try {
+        const db = await device();
+        try {
+            return await transact(db, ["keys"], mode, (t) => {
+                const req = body(t.objectStore("keys"));
+                return () => req?.result as T;
+            });
+        } finally {
+            db.close();
+        }
+    } catch {
+        return undefined;
+    }
+}
+
+export const kept = {
+    get: () => onDevice<Keys>("readonly", (s) => s.get("unlocked")),
+    put: (keys: Keys) => onDevice<void>("readwrite", (s) => void s.put(keys, "unlocked")),
+    clear: () => onDevice<void>("readwrite", (s) => void s.delete("unlocked")),
 };

@@ -1,5 +1,6 @@
 pub mod credentials;
 pub mod items;
+pub mod users;
 
 use std::time::Duration;
 

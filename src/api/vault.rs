@@ -68,6 +68,8 @@ pub async fn put(
     if req.ciphertext.is_empty() || req.ciphertext.len() > MAX_CIPHERTEXT_LEN {
         return Err(ApiError::BadRequest("ciphertext"));
     }
-    items::append(&app.db, user, &req.ciphertext).await?;
+    if !items::append(&app.db, user, &req.ciphertext).await? {
+        return Err(ApiError::Unauthorized);
+    }
     Ok(StatusCode::NO_CONTENT)
 }

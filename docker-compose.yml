@@ -25,6 +25,9 @@ services:
       EIDER_ORIGIN: ${EIDER_ORIGIN:-http://localhost:8080}
     ports:
       - "8080:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
 
 volumes:
   pgdata:

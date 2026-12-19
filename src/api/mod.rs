@@ -18,6 +18,7 @@ pub use error::ApiError;
 
 use crate::app::App;
 use crate::auth::UserId;
+use crate::db::credentials;
 use crate::token::now_ms;
 
 pub fn router(app: Arc<App>) -> Router {
@@ -67,9 +68,19 @@ impl FromRequestParts<Arc<App>> for Session {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
-        crate::auth::session(&parts.headers, &app.keys.session)
+        signed_in(app, &parts.headers)
+            .await
             .map(|s| Session(s.user))
-            .ok_or(ApiError::Unauthorized)
+    }
+}
+
+// A session counts only while its user has an active passkey, so a deleted user's sessions stop at once.
+async fn signed_in(app: &App, headers: &HeaderMap) -> Result<crate::auth::Session, ApiError> {
+    let session = crate::auth::session(headers, &app.keys.session).ok_or(ApiError::Unauthorized)?;
+    if credentials::has_active(&app.db, session.user).await? {
+        Ok(session)
+    } else {
+        Err(ApiError::Unauthorized)
     }
 }
 
@@ -80,12 +91,12 @@ impl FromRequestParts<Arc<App>> for FreshSession {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
-        fresh_user(app, &parts.headers).map(FreshSession)
+        fresh_user(app, &parts.headers).await.map(FreshSession)
     }
 }
 
-fn fresh_user(app: &App, headers: &HeaderMap) -> Result<UserId, ApiError> {
-    let session = crate::auth::session(headers, &app.keys.session).ok_or(ApiError::Unauthorized)?;
+async fn fresh_user(app: &App, headers: &HeaderMap) -> Result<UserId, ApiError> {
+    let session = signed_in(app, headers).await?;
     session
         .is_fresh(now_ms())
         .then_some(session.user)

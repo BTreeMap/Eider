@@ -8,7 +8,7 @@ export function Write({ from, inbox }: { from: string; inbox: string | undefined
     const [to, setTo] = useState("");
     const via = replyAddress(to, from);
     return (
-        <div className="mt-2 grid grid-cols-1 gap-2 border-t border-line pt-3">
+        <div className="mt-2 grid grid-cols-1 gap-2 border-t border-line pt-4">
             <input type="email" autoFocus aria-label={`Recipient for mail from ${from}`} placeholder="Recipient's email" className={INPUT} value={to} onChange={(e) => setTo(e.target.value)} />
             {via && (
                 <>
@@ -18,7 +18,7 @@ export function Write({ from, inbox }: { from: string; inbox: string | undefined
                     </a>
                 </>
             )}
-            <p className="text-sm text-muted">Send it from {inbox || "the inbox this Duck account forwards to"}. The recipient sees this alias as the sender.</p>
+            <p className="text-muted">Send it from {inbox || "the inbox this Duck account forwards to"}; the recipient sees this alias as the sender.</p>
         </div>
     );
 }

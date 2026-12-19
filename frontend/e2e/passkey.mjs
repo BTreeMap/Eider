@@ -27,6 +27,8 @@ const authenticator = (opts = {}) =>
     });
 const first = await authenticator();
 const step = (s) => console.log("✓", s);
+// Saves sync in the background; the header says "Saving" or "Not saved" until they land.
+const synced = () => page.waitForFunction(() => !/Saving|Not saved/.test(document.querySelector("header")?.textContent ?? ""));
 
 await page.goto(BASE);
 await page.getByRole("button", { name: "Use an invite" }).click();
@@ -40,37 +42,62 @@ await page.getByLabel("Duck address").fill("alice@duck.com");
 await page.getByRole("button", { name: "Use an access token" }).click();
 await page.getByLabel("Access token").fill("tok-123");
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
-await page.getByLabel("Used for").waitFor();
-await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
-await page.getByRole("button", { name: "Accounts" }).click();
+await page.getByLabel("Site", { exact: true }).waitFor();
+await synced();
+// Chrome's URL parser accepts "my bank" as a host; the site check must still refuse it.
+await page.getByLabel("Site", { exact: true }).fill("my bank");
+await page.locator("main").getByRole("button", { name: "New alias" }).click();
+await page.getByText("Use a web address, like github.com.").waitFor();
+await page.getByLabel("Site", { exact: true }).fill("");
+await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("account saved and synced");
 
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Lock" }).click();
+await page.waitForTimeout(1500);
+if (await page.locator("nav").count()) throw new Error("Lock was followed by an automatic unlock");
 await page.getByRole("button", { name: "Unlock with passkey" }).click();
-await page.getByRole("button", { name: "Accounts" }).click();
+await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
-step("unlocked again; account decrypted from server");
+step("lock waits for a tap; unlocked again, account decrypted from server");
 
+// "Stay unlocked" (on by default) reopens the vault on reload without a passkey; turned off, the
+// passkey prompt opens on load instead.
+let logins = 0;
+page.on("requestfinished", (r) => r.url().endsWith("/api/v1/login/finish") && logins++);
+const reopened = async () => {
+    await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click({ timeout: 15000 });
+    await page.getByText("alice@duck.com").waitFor();
+};
 await page.reload();
-await page.getByRole("button", { name: "Unlock with passkey" }).click();
-await page.getByRole("button", { name: "Accounts" }).click();
-await page.getByText("alice@duck.com").waitFor();
-step("fresh page load unlocks and syncs");
+await reopened();
+if (logins !== 0) throw new Error("a reload asked for a passkey with Stay unlocked on");
+step("reload keeps the vault unlocked without a passkey");
+await page.getByRole("button", { name: "Settings" }).click();
+await page.getByRole("switch", { name: "Stay unlocked" }).click();
+await page.reload();
+await reopened();
+if (logins !== 1) throw new Error(`with Stay unlocked off, expected one passkey sign-in on reload, saw ${logins}`);
+await page.getByRole("button", { name: "Settings" }).click();
+await page.getByRole("switch", { name: "Stay unlocked" }).click();
+await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
+step("with Stay unlocked off, a reload opens the passkey prompt and syncs");
 
 // An edit appends a newer row for the same item; after a reload the newest row must win.
-for (const label of ["first label", "second label"]) {
-    await page.getByLabel("Name of alice@duck.com").fill(label);
-    await page.getByLabel("Name of alice@duck.com").blur();
-    await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
-}
+const toggle = async (from, to) => {
+    await page.getByRole("button", { name: from, exact: true }).click();
+    await page.getByRole("button", { name: to, exact: true }).waitFor();
+    await synced();
+};
+await toggle("Archive", "Unarchive");
+await toggle("Unarchive", "Archive");
 await page.reload();
-await page.getByRole("button", { name: "Unlock with passkey" }).click();
-await page.getByRole("button", { name: "Accounts" }).click();
-const label = await page.getByLabel("Name of alice@duck.com").inputValue({ timeout: 15000 });
-if (label !== "second label") throw new Error(`newest edit lost after reload: ${label}`);
+await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click({ timeout: 15000 });
+await page.getByText("alice@duck.com").waitFor();
+if (await page.getByRole("button", { name: "Unarchive", exact: true }).count()) throw new Error("newest edit lost after reload: still archived");
 step("edits append rows and the newest wins after reload");
+await toggle("Archive", "Unarchive");
 
 // Signing in to a known account refreshes its token in place: one account, label kept.
 await page.getByRole("button", { name: "Sign in to a Duck account" }).click();
@@ -78,9 +105,9 @@ await page.getByLabel("Duck address").fill("alice@duck.com");
 await page.getByRole("button", { name: "Use an access token" }).click();
 await page.getByLabel("Access token").fill("tok-456");
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
-await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
+await synced();
 if ((await page.getByText("alice@duck.com").count()) !== 1) throw new Error("signing in again duplicated the account");
-if ((await page.getByLabel("Name of alice@duck.com").inputValue()) !== "second label") throw new Error("signing in again lost the label");
+if (!(await page.getByRole("button", { name: "Unarchive", exact: true }).count())) throw new Error("signing in again lost the archive flag");
 step("signing in to a known account updates it in place");
 
 // The session is still fresh from sign-in, so answer the first passkey change with reauth,
@@ -119,13 +146,13 @@ if (!/^eider-aliases-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename())
 const chunks = [];
 for await (const chunk of await download.createReadStream()) chunks.push(chunk);
 const csv = Buffer.concat(chunks).toString("utf8");
-if (csv !== "\uFEFFaddress,account,label,notes,created,status\r\n") throw new Error(`export content: ${JSON.stringify(csv)}`);
+if (csv !== "\uFEFFaddress,account,label,notes,created,status,archived\r\n") throw new Error(`export content: ${JSON.stringify(csv)}`);
 step("aliases export as a CSV file");
 
 await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first.authenticatorId });
 await page.getByRole("button", { name: "Lock" }).click();
 await page.getByRole("button", { name: "Unlock with passkey" }).click();
-await page.getByRole("button", { name: "Accounts" }).click();
+await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("second passkey unlocks the same vault");
 
@@ -140,7 +167,7 @@ await page.getByRole("alert").waitFor({ timeout: 45000 });
 if (confirms !== 1) throw new Error("a cancelled confirmation must not complete");
 const status = await page.evaluate(async () => (await fetch("/api/v1/credentials")).status);
 if (status !== 200) throw new Error(`session lost after cancelling: ${status}`);
-await page.getByRole("button", { name: "Accounts" }).click();
+await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: true });
 step("cancelled confirmation keeps the session and the unlocked vault");

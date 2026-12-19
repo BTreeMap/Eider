@@ -20,6 +20,14 @@
     --color-success-bg: #22ff991e;
     --color-info: #70b8ff;
     --color-info-bg: #0077ff3a;
+
+    /* Hidden for 1.5 s, then fades in: brief states never flash. */
+    --animate-appear: appear 150ms ease-out 1.5s both;
+    @keyframes appear {
+        from {
+            opacity: 0;
+        }
+    }
 }
 
 :root {
@@ -27,5 +35,5 @@
 }
 
 body {
-    @apply bg-canvas font-sans text-ink antialiased;
+    @apply bg-canvas font-sans text-base/6 text-pretty text-ink antialiased sm:text-sm/6;
 }

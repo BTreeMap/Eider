@@ -19,13 +19,18 @@ pub struct Page {
     pub total: Option<i64>,
 }
 
-pub async fn append(pool: &PgPool, user: UserId, ciphertext: &[u8]) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO items (user_id, ciphertext) VALUES ($1, $2)")
-        .bind(user.uuid())
-        .bind(ciphertext)
-        .execute(pool)
-        .await?;
-    Ok(())
+// Appends only while the user has an active passkey, so a deleted user's live session adds nothing.
+// An append racing a purge waits on its table lock, then finds no passkey (users::purge).
+pub async fn append(pool: &PgPool, user: UserId, ciphertext: &[u8]) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "INSERT INTO items (user_id, ciphertext)
+         SELECT $1, $2 WHERE EXISTS (SELECT FROM credentials WHERE user_id = $1 AND revoked_at IS NULL)",
+    )
+    .bind(user.uuid())
+    .bind(ciphertext)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 #[derive(FromRow)]

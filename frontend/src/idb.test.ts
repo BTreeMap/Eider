@@ -105,3 +105,17 @@ test("random schedules over IndexedDB keep every invariant", async () => {
         return [ordered(idb.replica(await idb.open(name))), ordered(idb.replica(await idb.open(name)))];
     });
 });
+
+test("kept keys survive a reopen and stay non-extractable; clear removes them", async () => {
+    const dek = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const kek = await crypto.subtle.generateKey({ name: "AES-KW", length: 256 }, false, ["wrapKey", "unwrapKey"]);
+    await idb.kept.put({ userId: "u", dek, kek, wrappedDek: new Uint8Array([1, 2]) });
+    const back = await idb.kept.get();
+    assert.equal(back?.userId, "u");
+    assert.equal(back?.dek.extractable, false);
+    const iv = new Uint8Array(12);
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, back!.dek, new Uint8Array([7]));
+    assert.deepEqual(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, dek, ct)), new Uint8Array([7]));
+    await idb.kept.clear();
+    assert.equal(await idb.kept.get(), undefined);
+});
