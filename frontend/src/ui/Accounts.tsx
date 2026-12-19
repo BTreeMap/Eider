@@ -143,8 +143,8 @@ function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Acc
                 aria-label={`Notes on ${a.username}@duck.com`}
                 placeholder="Notes"
                 rows={1}
-                defaultValue={a.notes}
-                onBlur={(e) => e.target.value !== a.notes && run(() => vault.save({ account: a.username, set: { notes: e.target.value } }))}
+                defaultValue={a.label}
+                onBlur={(e) => e.target.value !== a.label && run(() => vault.save({ account: a.username, set: { label: e.target.value } }))}
                 className={`resize-none field-sizing-content ${INLINE}`}
             />
             <p className={`${ROW} text-muted`}>

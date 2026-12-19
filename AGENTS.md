@@ -30,7 +30,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 ## 2. Stored data never breaks
 
 - Deployment exists (owner confirmed 2026-12-19). Never edit applied migration (checksum stops boot). Schema change = new numbered migration. Any other persistent change: old data stays readable.
-- Persistent formats: schema; `Patch` JSON and fold rules; retired field names (never reuse: account `label`); padding, AAD; PRF salt, HKDF info, AES-KW; IndexedDB stores (outbox survives upgrades; db `eider`, store `keys`, record `unlocked`); stored `Passkey` JSON (fixtures `src/db/fixtures/`); rpId.
+- Persistent formats: schema; `Patch` JSON and fold rules; padding, AAD; PRF salt, HKDF info, AES-KW; IndexedDB stores (outbox survives upgrades; db `eider`, store `keys`, record `unlocked`); stored `Passkey` JSON (fixtures `src/db/fixtures/`); rpId.
 - Rows append-only. Triggers forbid UPDATE, DELETE, TRUNCATE on `items`; DELETE, TRUNCATE on `credentials`. Only exception: `users::purge` sets `eider.purge` = user id for its transaction, trigger then allows DELETE of that user's rows. Purge locks `items` and `credentials` SHARE first, so a racing append or added passkey waits, then finds no passkey. Nothing else sets `eider.purge`.
 - Save = append one `Patch`: `{"alias"|"account": id, "set": {changed fields}}`. Send changed fields only.
 - Fold (`apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored. Fields only added, never retyped: new meaning = new name. Known account signed in again: send fresh credentials only (`signIn`).
@@ -79,7 +79,7 @@ Look:
 - Transient state never moves page. Save status in header: hidden until save takes over 1.5 s (CSS delay, no timers); failed save = amber "Not saved", tap retries. Busy button swaps icon for spinner, label stays. Spinners `motion-safe`.
 
 Words:
-- Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename. Account "Notes" (field `notes`) = user's own reminder (e.g. device), shown only on account card, never in place of address. Alias; create = "New alias"; label shown as "Site", beside "Notes". Passkey has "Name". Status words from `statusText` only.
+- Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename. Account "Notes" (field `label`, reused on purpose: names stored there before show as notes) = user's own reminder (e.g. device), shown only on account card, never in place of address. Alias; create = "New alias"; label shown as "Site", beside "Notes". Passkey has "Name". Status words from `statusText` only.
 - Voice = README voice: speak to "you", plain verbs, short sentences, say what user gets or what to do next. No jargon user did not type (PRF only as named cause). No tab names in messages (nav has no text).
 - Shapes: title = noun phrase, no period. Button = verb + object. Switch label = what Eider does (verb phrase); select label = noun. Every settings row has one-sentence hint: what user will notice. Note, hint, error = full sentence with period. Error = what to do; examples as "like github.com". Same word for same thing everywhere ("web address", label, hint and error alike).
 
