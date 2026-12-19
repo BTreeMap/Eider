@@ -824,4 +824,27 @@ async fn deleting_a_user_removes_its_rows_and_sessions() {
     }
     let (s, page) = h.call("GET", "/api/v1/items", Some(&other), None).await;
     assert_eq!((s, &page["total"]), (StatusCode::OK, &json!(1)));
+
+    // A passkey added by a registration started before the delete is refused; a new user is not.
+    use eider::auth::Enroll;
+    use eider::db::credentials::{NewCredential, insert};
+    let passkey =
+        serde_json::from_str(include_str!("../src/db/fixtures/passkey-es256.json")).unwrap();
+    let add = |user, enroll| NewCredential {
+        user: UserId::for_tests(user),
+        passkey: &passkey,
+        wrapped_dek: b"\x00",
+        label: "late",
+        enroll,
+    };
+    assert!(
+        !insert(&h.app.db, add(gone, Enroll::AddPasskey))
+            .await
+            .unwrap()
+    );
+    assert!(
+        insert(&h.app.db, add(Uuid::new_v4(), Enroll::NewUser))
+            .await
+            .unwrap()
+    );
 }

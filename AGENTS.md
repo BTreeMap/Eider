@@ -30,7 +30,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 
 - Deployment exists (owner confirmed 2026-12-19). Never edit applied migration (checksum stops boot). Schema change = new numbered migration. Any other persistent change: old data stays readable.
 - Persistent formats: schema; `Patch` JSON and fold rules; retired field names (never reuse: account `label`); padding, AAD; PRF salt, HKDF info, AES-KW; IndexedDB stores (outbox survives upgrades; db `eider`, store `keys`, record `unlocked`); stored `Passkey` JSON (fixtures `src/db/fixtures/`); rpId.
-- Rows append-only. Triggers forbid UPDATE, DELETE, TRUNCATE on `items`; DELETE, TRUNCATE on `credentials`. Only exception: `users::purge` sets `eider.purge` = user id for its transaction, trigger then allows DELETE of that user's rows. Purge locks `items` SHARE first, so racing append waits, then finds no passkey. Nothing else sets `eider.purge`.
+- Rows append-only. Triggers forbid UPDATE, DELETE, TRUNCATE on `items`; DELETE, TRUNCATE on `credentials`. Only exception: `users::purge` sets `eider.purge` = user id for its transaction, trigger then allows DELETE of that user's rows. Purge locks `items` and `credentials` SHARE first, so a racing append or added passkey waits, then finds no passkey. Nothing else sets `eider.purge`.
 - Save = append one `Patch`: `{"alias"|"account": id, "set": {changed fields}}`. Send changed fields only.
 - Fold (`apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored. Fields only added, never retyped: new meaning = new name. Known account signed in again: send fresh credentials only (`signIn`).
 - Row applies once, at first arrival of its IV (`firstArrivals`). Retries and replays change nothing.
@@ -43,6 +43,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Ceremonies, sessions, cursors, invites = signed tokens (`token.rs`): base64url(json ‖ 16-byte keyed BLAKE3 MAC), one key per purpose, optional expiry.
 - Session issued only right after passkey assertion, never refreshed; carries `iat`; cookie HttpOnly, SameSite=Strict, 30 days. Counts only while its user has active passkey (`signed_in`); append checks same in its statement.
 - Add or revoke passkey needs session younger than `FRESH_TTL` (2 min, `FreshSession`). Reauth = ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps old session. One active passkey always remains. Prompt and ceremony token share `CEREMONY_TTL` (30 s).
+- Registration ceremony records `Enroll`: new user (invite) or added passkey. Added passkey inserted only while user still has active passkey (`credentials::insert`).
 - Signature counters irrelevant (synced passkeys report 0). Never store, never check.
 - No users table: user = `user_id` on credential rows. Each invite use mints new user; invite reusable until expiry.
 - Admin CLI `eider users list|delete` needs only `DATABASE_URL`. Strip control characters from passkey names before printing.

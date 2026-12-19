@@ -33,11 +33,12 @@ pub struct Purged {
     pub items: u64,
 }
 
-// SHARE blocks appends (not reads) until commit. A blocked append takes its snapshot after the lock, so it
-// sees the passkeys gone and inserts nothing (items::append): no row outlives the user.
+// SHARE blocks writes (not reads) to both tables until commit. A blocked append or added passkey takes its
+// snapshot after the lock, sees the passkeys gone and inserts nothing (items::append, credentials::insert):
+// no row outlives the user, and no registration under way brings it back.
 pub async fn purge(pool: &PgPool, user: Uuid) -> Result<Purged, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    sqlx::query("LOCK TABLE items IN SHARE MODE")
+    sqlx::query("LOCK TABLE items, credentials IN SHARE MODE")
         .execute(&mut *tx)
         .await?;
     sqlx::query("SELECT set_config('eider.purge', $1, true)")
