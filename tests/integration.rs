@@ -85,6 +85,13 @@ impl Harness {
         (id, self.cookie(id, now_ms()))
     }
 
+    // A user with one passkey: sessions count only while the user has one.
+    async fn member(&self) -> (Uuid, String) {
+        let (id, cookie) = self.user();
+        add_credential(self, id, Uuid::new_v4().as_bytes()).await;
+        (id, cookie)
+    }
+
     fn stale_cookie(&self, user: Uuid) -> String {
         self.cookie(user, now_ms() - FRESH_TTL.as_millis() as u64 - 1)
     }
@@ -146,8 +153,7 @@ impl Harness {
 #[tokio::test]
 async fn schema_is_append_only() {
     let h = Harness::new().await;
-    let (user, cookie) = h.user();
-    add_credential(&h, user, Uuid::new_v4().as_bytes()).await;
+    let (user, cookie) = h.member().await;
     let (s, _) = h
         .call(
             "POST",
@@ -174,7 +180,7 @@ async fn schema_is_append_only() {
 #[tokio::test]
 async fn items_append_in_order() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user();
+    let (_, cookie) = h.member().await;
     for ciphertext in ["AQ", "Ag", "Aw"] {
         let body = json!({ "ciphertext": ciphertext });
         let (s, _) = h
@@ -202,8 +208,8 @@ async fn items_append_in_order() {
 #[tokio::test]
 async fn items_sync_pages_and_total() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user();
-    let (_, other) = h.user();
+    let (_, cookie) = h.member().await;
+    let (_, other) = h.member().await;
     for _ in 0..450 {
         let body = json!({"ciphertext": "AQID"});
         assert_eq!(
@@ -355,7 +361,7 @@ fn open_reply(reply: &[u8; 32], sealed: &str) -> Value {
 #[tokio::test]
 async fn relay_round_trip() {
     let h = Harness::with_ddg(&mock_ddg().await).await;
-    let (_, cookie) = h.user();
+    let (_, cookie) = h.member().await;
     let c = Some(cookie.as_str());
 
     let (s, body) = h.call("GET", "/api/v1/seal-key", None, None).await;
@@ -451,7 +457,7 @@ async fn relay_round_trip() {
 #[tokio::test]
 async fn relay_rejects_bad_envelopes() {
     let h = Harness::new().await;
-    let (_, cookie) = h.user();
+    let (_, cookie) = h.member().await;
     let c = Some(cookie.as_str());
 
     let (sealed, _) = h.seal(
@@ -535,10 +541,11 @@ async fn html_revalidates_by_etag() {
 
 async fn add_credential(h: &Harness, user: Uuid, id: &[u8]) {
     sqlx::query(
-        "INSERT INTO credentials (id, user_id, passkey, wrapped_dek, label) VALUES ($1, $2, '{}', '\\x00', 'test')",
+        "INSERT INTO credentials (id, user_id, passkey, wrapped_dek, label) VALUES ($1, $2, $3::jsonb, '\\x00', 'test')",
     )
     .bind(id)
     .bind(user)
+    .bind(include_str!("../src/db/fixtures/passkey-es256.json"))
     .execute(&h.app.db)
     .await
     .unwrap();
@@ -604,7 +611,7 @@ async fn concurrent_revokes_keep_one_passkey() {
 #[tokio::test]
 async fn items_full_page_is_last() {
     let h = Harness::new().await;
-    let (user, cookie) = h.user();
+    let (user, cookie) = h.member().await;
     sqlx::query(
         "INSERT INTO items (user_id, ciphertext)
          SELECT $1, '\\x01' FROM generate_series(1, 200)",
@@ -622,8 +629,11 @@ async fn items_full_page_is_last() {
 async fn passkey_changes_need_fresh_session() {
     let h = Harness::new().await;
     let (user, fresh) = h.user();
-    let (_, other) = h.user();
+    let (_, other) = h.member().await;
     let stale = h.stale_cookie(user);
+    let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
+    add_credential(&h, user, &a).await;
+    add_credential(&h, user, &b).await;
     let register = "/api/v1/register/start";
     let (s, body) = h
         .call("POST", register, Some(&stale), Some(json!({})))
@@ -641,9 +651,6 @@ async fn passkey_changes_need_fresh_session() {
     let (s, _) = h.call("GET", "/api/v1/items", Some(&stale), None).await;
     assert_eq!(s, StatusCode::OK, "stale sessions keep ordinary access");
 
-    let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
-    add_credential(&h, user, &a).await;
-    add_credential(&h, user, &b).await;
     let revoke = |id: &[u8]| format!("/api/v1/credentials/{}/revoke", URL_SAFE_NO_PAD.encode(id));
     let (s, body) = h.call("POST", &revoke(&a), Some(&stale), None).await;
     assert_eq!(
@@ -666,7 +673,7 @@ async fn passkey_changes_need_fresh_session() {
 #[tokio::test]
 async fn failed_elevation_keeps_the_session() {
     let h = Harness::new().await;
-    let (user, _) = h.user();
+    let (user, _) = h.member().await;
     let stale = h.stale_cookie(user);
     let (_, login) = h
         .call("POST", "/api/v1/login/start", None, Some(json!({})))
@@ -711,7 +718,7 @@ async fn failed_elevation_keeps_the_session() {
 async fn passkeys_rename_with_an_ordinary_session() {
     let h = Harness::new().await;
     let (user, _) = h.user();
-    let (_, other) = h.user();
+    let (_, other) = h.member().await;
     let stale = h.stale_cookie(user);
     let (a, b) = (Uuid::new_v4().into_bytes(), Uuid::new_v4().into_bytes());
     add_credential(&h, user, &a).await;
@@ -765,4 +772,56 @@ async fn passkeys_rename_with_an_ordinary_session() {
         StatusCode::NOT_FOUND,
         "a revoked passkey keeps its label"
     );
+}
+
+#[tokio::test]
+async fn deleting_a_user_removes_its_rows_and_sessions() {
+    use eider::db::users::{list, purge};
+    let h = Harness::new().await;
+    let (gone, cookie) = h.member().await;
+    let (kept, other) = h.member().await;
+    for c in [&cookie, &other] {
+        let item = Some(json!({"ciphertext": "AAAA"}));
+        let (s, _) = h.call("POST", "/api/v1/items", Some(c), item).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+    }
+    // The purge setting opens deletes for the named user only; updates stay forbidden.
+    for (sql, user) in [
+        ("DELETE FROM items WHERE user_id = $1", kept),
+        ("DELETE FROM credentials WHERE user_id = $1", kept),
+        (
+            "UPDATE items SET ciphertext = '\\x00' WHERE user_id = $1",
+            gone,
+        ),
+    ] {
+        let mut tx = h.app.db.begin().await.unwrap();
+        sqlx::query("SELECT set_config('eider.purge', $1, true)")
+            .bind(gone.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let err = sqlx::query(sql).bind(user).execute(&mut *tx).await;
+        assert!(err.is_err(), "{sql} must fail");
+    }
+
+    let users = list(&h.app.db).await.unwrap();
+    let row = users.iter().find(|u| u.id == gone).unwrap();
+    assert_eq!((row.items, row.names.clone()), (1, vec!["test".to_owned()]));
+
+    let done = purge(&h.app.db, gone).await.unwrap();
+    assert_eq!((done.passkeys, done.items), (1, 1));
+    let users = list(&h.app.db).await.unwrap();
+    assert!(users.iter().all(|u| u.id != gone));
+    assert!(users.iter().any(|u| u.id == kept));
+
+    for (method, uri, body) in [
+        ("GET", "/api/v1/items", None),
+        ("POST", "/api/v1/items", Some(json!({"ciphertext": "AAAA"}))),
+        ("POST", "/api/v1/register/start", Some(json!({}))),
+    ] {
+        let (s, _) = h.call(method, uri, Some(&cookie), body).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+    let (s, page) = h.call("GET", "/api/v1/items", Some(&other), None).await;
+    assert_eq!((s, &page["total"]), (StatusCode::OK, &json!(1)));
 }

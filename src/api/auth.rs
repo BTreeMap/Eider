@@ -41,7 +41,7 @@ pub async fn register_start(
 ) -> Result<Json<RegisterOptions>, ApiError> {
     let user = match req.invite {
         Some(invite) => auth::new_user(&app.keys.invite, &invite).ok_or(ApiError::Unauthorized)?,
-        None => fresh_user(&app, &headers)?,
+        None => fresh_user(&app, &headers).await?,
     };
     let exclude: Vec<CredentialID> = credentials::active_passkeys(&app.db, user)
         .await?

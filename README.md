@@ -65,6 +65,22 @@ It moves the row counter past every number used before, so a device that saw new
 
 An invite expires after 24 hours by default (`eider invite --hours N`) and can be used more than once until then.
 
+## Managing users
+
+Eider has no usernames, so a user is an id with passkeys. To see who is on the server, with each user's passkey names, item count and storage:
+
+```bash
+docker compose exec eider /eider users list
+```
+
+To remove a user and everything stored for them:
+
+```bash
+docker compose exec eider /eider users delete <id>
+```
+
+Deleting is permanent and takes effect at once: the user's open sessions stop working, and their passkeys no longer unlock anything. Their aliases keep forwarding mail at DuckDuckGo. Both commands need only `DATABASE_URL`.
+
 ## How it works
 
 The goal is to keep your alias list private from the server that stores it.
@@ -89,7 +105,7 @@ We assume the server is honest while it is not compromised, and that a CDN or pr
 
 Only your passkeys can open the vault. If you lose all of them, the list stored in Eider is gone, though the aliases keep forwarding mail at DuckDuckGo. Keep at least two passkeys, ideally with different providers. Every passkey unwraps the same vault key, so the vault is only as strong as the weakest provider holding one.
 
-Adding or revoking a passkey needs a session from the last two minutes, like sudo mode on GitHub. With an older session, Eider asks you to unlock with a passkey first; if you cancel, you keep your session. The last active passkey cannot be revoked. Sessions have no server-side record, so the only way to end one early is to rotate the secret.
+Adding or revoking a passkey needs a session from the last two minutes, like sudo mode on GitHub. With an older session, Eider asks you to unlock with a passkey first; if you cancel, you keep your session. The last active passkey cannot be revoked. Sessions have no server-side record, so the only ways to end one early are to delete the user or rotate the secret.
 
 Machine-checked proofs cover the core of this model:
 

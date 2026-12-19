@@ -31,6 +31,19 @@ enum Command {
         #[arg(long, default_value_t = 24, value_parser = clap::value_parser!(u64).range(1..=8760))]
         hours: u64,
     },
+    /// List or delete users. Needs only DATABASE_URL.
+    Users {
+        #[command(subcommand)]
+        command: Users,
+    },
+}
+
+#[derive(Subcommand)]
+enum Users {
+    /// Print each user with its passkey names, item count and storage.
+    List,
+    /// Delete a user's passkeys and items for good. Its sessions stop working at once.
+    Delete { id: uuid::Uuid },
 }
 
 #[tokio::main]
@@ -52,7 +65,53 @@ async fn main() -> Result<()> {
             );
             Ok(())
         }
+        Command::Users { command } => users(command).await,
     }
+}
+
+async fn users(command: Users) -> Result<()> {
+    let url = std::env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
+    let db = db::connect(&url, 1).await.context("database")?;
+    match command {
+        Users::List => {
+            let rows = db::users::list(&db).await?;
+            println!(
+                "{:<36}  {:<10}  {:>6}  {:>10}  PASSKEYS",
+                "USER", "CREATED", "ITEMS", "SIZE"
+            );
+            for u in rows {
+                // Passkey names are user input: no control characters reach the terminal.
+                let names: Vec<String> = u
+                    .names
+                    .iter()
+                    .map(|n| {
+                        n.chars()
+                            .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+                            .collect()
+                    })
+                    .collect();
+                println!(
+                    "{:<36}  {:<10}  {:>6}  {:>10}  {}",
+                    u.id,
+                    u.created,
+                    u.items,
+                    u.size,
+                    names.join(", ")
+                );
+            }
+        }
+        Users::Delete { id } => {
+            let done = db::users::purge(&db, id).await?;
+            if done.passkeys == 0 && done.items == 0 {
+                anyhow::bail!("no user {id}");
+            }
+            println!(
+                "Deleted user {id}: {} passkeys, {} items.",
+                done.passkeys, done.items
+            );
+        }
+    }
+    Ok(())
 }
 
 async fn serve(config: Config) -> Result<()> {

@@ -76,6 +76,16 @@ pub async fn active(
     }))
 }
 
+// A user exists while it has an active passkey; revoke keeps at least one.
+pub async fn has_active(pool: &PgPool, user: UserId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM credentials WHERE user_id = $1 AND revoked_at IS NULL)",
+    )
+    .bind(user.uuid())
+    .fetch_one(pool)
+    .await
+}
+
 pub async fn active_passkeys(pool: &PgPool, user: UserId) -> Result<Vec<Passkey>, sqlx::Error> {
     let rows: Vec<Json<Passkey>> = sqlx::query_scalar(
         "SELECT passkey FROM credentials WHERE user_id = $1 AND revoked_at IS NULL",
