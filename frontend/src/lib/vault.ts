@@ -24,7 +24,6 @@ export interface Account {
     username: Username;
     token: string;
     email: string;
-    label: string;
     archived: boolean;
 }
 
@@ -100,7 +99,7 @@ export interface State {
 export function view(log: Log): State {
     const accounts = new Map<Username, Account>();
     for (const [username, f] of log.accounts)
-        if (f.token !== undefined) accounts.set(username, { username, token: f.token, email: f.email ?? "", label: f.label ?? "", archived: f.archived ?? false });
+        if (f.token !== undefined) accounts.set(username, { username, token: f.token, email: f.email ?? "", archived: f.archived ?? false });
     const aliases = new Map<Address, Alias>();
     for (const [address, f] of log.aliases)
         if (f.account !== undefined && f.created !== undefined)
@@ -108,11 +107,10 @@ export function view(log: Log): State {
     return { accounts, aliases };
 }
 
-// Signing in sends fresh credentials only; a new account also gets its username as its first name.
-export function signIn(known: boolean, fresh: Pick<Account, "username" | "token" | "email">): Patch {
+// Signing in sends fresh credentials only, so a known account keeps everything else.
+export function signIn(fresh: Pick<Account, "username" | "token" | "email">): Patch {
     const set: Partial<AccountFields> = { token: fresh.token };
     if (fresh.email) set.email = fresh.email;
-    if (!known) set.label = fresh.username;
     return { account: fresh.username, set };
 }
 
@@ -120,8 +118,9 @@ const str = (v: unknown) => typeof v === "string";
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 // Known fields and their checks. Fields are only ever added, never retyped, so unknown ones are ignored.
+// Retired names, never reused: account "label" (stored rows still carry it; it is ignored).
 const FIELDS: { account: Record<keyof AccountFields, (v: unknown) => boolean>; alias: Record<keyof AliasFields, (v: unknown) => boolean> } = {
-    account: { token: str, email: str, label: str, archived: (v) => typeof v === "boolean" },
+    account: { token: str, email: str, archived: (v) => typeof v === "boolean" },
     alias: {
         account: (v) => str(v) && username(v as string) === v,
         created: (v) => Number.isFinite(v),
@@ -158,5 +157,5 @@ export function parsePatch(json: string): Patch | null {
 export function matches(alias: Alias, account: Account | undefined, query: string): boolean {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return [alias.address, alias.label, alias.notes, account?.label ?? "", account?.username ?? ""].some((f) => f.toLowerCase().includes(q));
+    return [alias.address, alias.label, alias.notes, account?.username ?? ""].some((f) => f.toLowerCase().includes(q));
 }

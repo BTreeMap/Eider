@@ -60,17 +60,20 @@ await page.getByText("alice@duck.com").waitFor();
 step("fresh page load unlocks and syncs");
 
 // An edit appends a newer row for the same item; after a reload the newest row must win.
-for (const label of ["first label", "second label"]) {
-    await page.getByLabel("Name of alice@duck.com").fill(label);
-    await page.getByLabel("Name of alice@duck.com").blur();
+const toggle = async (from, to) => {
+    await page.getByRole("button", { name: from, exact: true }).click();
+    await page.getByRole("button", { name: to, exact: true }).waitFor();
     await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
-}
+};
+await toggle("Archive", "Unarchive");
+await toggle("Unarchive", "Archive");
 await page.reload();
 await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.getByRole("button", { name: "Accounts" }).click();
-const label = await page.getByLabel("Name of alice@duck.com").inputValue({ timeout: 15000 });
-if (label !== "second label") throw new Error(`newest edit lost after reload: ${label}`);
+await page.getByText("alice@duck.com").waitFor();
+if (await page.getByRole("button", { name: "Unarchive", exact: true }).count()) throw new Error("newest edit lost after reload: still archived");
 step("edits append rows and the newest wins after reload");
+await toggle("Archive", "Unarchive");
 
 // Signing in to a known account refreshes its token in place: one account, label kept.
 await page.getByRole("button", { name: "Sign in to a Duck account" }).click();
@@ -80,7 +83,7 @@ await page.getByLabel("Access token").fill("tok-456");
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
 await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
 if ((await page.getByText("alice@duck.com").count()) !== 1) throw new Error("signing in again duplicated the account");
-if ((await page.getByLabel("Name of alice@duck.com").inputValue()) !== "second label") throw new Error("signing in again lost the label");
+if (!(await page.getByRole("button", { name: "Unarchive", exact: true }).count())) throw new Error("signing in again lost the archive flag");
 step("signing in to a known account updates it in place");
 
 // The session is still fresh from sign-in, so answer the first passkey change with reauth,

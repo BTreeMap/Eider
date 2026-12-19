@@ -1,10 +1,10 @@
-import { useState } from "react";
-import { Plus } from "lucide-react";
+import { useId, useState } from "react";
+import { ChevronDown, Plus } from "lucide-react";
 import { ddg } from "../relay.ts";
 import { address, type Username } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Address, Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
-import { INPUT } from "./style.ts";
+import { INPUT, MONO, ROW_ICON, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
 export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Snapshot; onAddAccount: () => void }) {
@@ -13,13 +13,16 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
     const [label, setLabel] = useState("");
     const [made, setMade] = useState<string | null>(null);
     const { busy, error, run } = useAction();
-    const account = accounts.find((a) => a.username === picked) ?? accounts[0];
+    const pick = useId();
+    // Until one is picked, default to the account behind the newest alias.
+    const recent = snap.aliases.find((x) => accounts.some((a) => a.username === x.account))?.account;
+    const account = accounts.find((a) => a.username === (picked ?? recent)) ?? accounts[0];
 
     if (!account) {
         return (
             <Card className="grid grid-cols-1 gap-3">
-                <h2 className="text-lg font-medium tracking-tight">No Duck account yet</h2>
-                <p className="text-sm text-muted">Eider creates aliases through your Duck accounts.</p>
+                <h2 className={TITLE}>No Duck account yet</h2>
+                <p className="text-muted">Eider creates aliases through your Duck accounts.</p>
                 <Button onClick={onAddAccount}>Sign in to a Duck account</Button>
             </Card>
         );
@@ -39,20 +42,21 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
         <div className="grid grid-cols-1 gap-4">
             <Card className="grid grid-cols-1 gap-4">
                 {accounts.length > 1 && (
-                    <label className="grid grid-cols-1 gap-1.5">
-                        <span className="text-sm font-medium">Duck account</span>
-                        <select
-                            className={INPUT}
-                            value={account.username}
-                            onChange={(e) => setPicked(e.target.value as Username)}
-                        >
-                            {accounts.map((a) => (
-                                <option key={a.username} value={a.username}>
-                                    {a.label || a.username}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                    <div className="grid grid-cols-1 gap-2">
+                        <label htmlFor={pick} className="justify-self-start font-medium">
+                            Duck account
+                        </label>
+                        <div className="relative grid grid-cols-1">
+                            <select id={pick} className={`appearance-none pr-10 ${INPUT}`} value={account.username} onChange={(e) => setPicked(e.target.value as Username)}>
+                                {accounts.map((a) => (
+                                    <option key={a.username} value={a.username}>
+                                        {a.username}@duck.com
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown size={16} className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-muted" aria-hidden />
+                        </div>
+                    </div>
                 )}
                 <Field label="Used for" placeholder="e.g. github.com" value={label} onChange={(e) => setLabel(e.target.value)} />
                 {error && <Notice>{error}</Notice>}
@@ -63,16 +67,18 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
                 {made && <Address value={made} fresh />}
             </Card>
             {snap.aliases.length > 0 && (
-                <Card>
-                    <h2 className="mb-2 text-sm font-medium text-muted">Recent</h2>
+                <Card className="grid grid-cols-1 gap-1">
+                    <h2 className="font-medium text-muted">Recent</h2>
                     <ul className="divide-y divide-line">
                         {snap.aliases.slice(0, 5).map((a) => (
-                            <li key={a.address} className="flex items-center gap-2 py-1.5">
-                                <span className="min-w-0 flex-1">
-                                    <span className="block truncate font-mono text-sm">{a.address}</span>
-                                    {a.label && <span className="block truncate text-sm text-muted">{a.label}</span>}
+                            <li key={a.address} className="flex items-center gap-2 py-2">
+                                <span className="grid min-w-0 flex-1 grid-cols-1">
+                                    <span className={`truncate ${MONO}`} title={a.address}>
+                                        {a.address}
+                                    </span>
+                                    {a.label && <span className="truncate text-muted">{a.label}</span>}
                                 </span>
-                                <CopyButton text={a.address} />
+                                <CopyButton text={a.address} className={ROW_ICON} />
                             </li>
                         ))}
                     </ul>

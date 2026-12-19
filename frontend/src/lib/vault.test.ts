@@ -32,10 +32,10 @@ test("an alias keeps its first account and creation time", () => {
 
 test("an item appears only once it is complete, with defaults for the rest", () => {
     assert.equal(fold({ alias: quiet, set: { label: "early" } }).aliases.size, 0, "a change without its creation stays hidden");
-    assert.equal(fold({ account: alice, set: { label: "Work" } }).accounts.size, 0, "an account needs a token");
+    assert.equal(fold({ account: alice, set: { archived: true } }).accounts.size, 0, "an account needs a token");
     const s = fold({ alias: quiet, set: { label: "early" } }, { alias: quiet, set: { account: alice, created: 5 } }, { account: alice, set: { token: "t" } });
     assert.deepEqual(s.aliases.get(quiet), { address: quiet, account: alice, created: 5, label: "early", notes: "", active: null });
-    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t", email: "", label: "", archived: false });
+    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t", email: "", archived: false });
 });
 
 test("pending saves win over server rows without changing them", () => {
@@ -46,13 +46,19 @@ test("pending saves win over server rows without changing them", () => {
     assert.equal(view(base).aliases.get(quiet)!.label, "github.com");
 });
 
-test("signing in sends fresh credentials and names only a new account", () => {
+test("signing in sends fresh credentials only", () => {
     const fresh = { username: alice, token: "t2", email: "a@b.c" };
-    assert.deepEqual(signIn(false, fresh), { account: alice, set: { token: "t2", email: "a@b.c", label: "alice" } });
-    assert.deepEqual(signIn(true, fresh), { account: alice, set: { token: "t2", email: "a@b.c" } });
-    assert.deepEqual(signIn(true, { ...fresh, email: "" }), { account: alice, set: { token: "t2" } }, "an unknown email keeps the known one");
-    const s = fold(signIn(false, fresh), { account: alice, set: { label: "Work", archived: true } }, signIn(true, { ...fresh, token: "t3", email: "" }));
-    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t3", email: "a@b.c", label: "Work", archived: true });
+    assert.deepEqual(signIn(fresh), { account: alice, set: { token: "t2", email: "a@b.c" } });
+    assert.deepEqual(signIn({ ...fresh, email: "" }), { account: alice, set: { token: "t2" } }, "an unknown email keeps the known one");
+    const s = fold(signIn(fresh), { account: alice, set: { archived: true } }, signIn({ ...fresh, token: "t3", email: "" }));
+    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t3", email: "a@b.c", archived: true });
+});
+
+test("stored rows with the retired account name still read", () => {
+    const old = parsePatch(JSON.stringify({ account: alice, set: { token: "t", email: "a@b.c", label: "alice" } }));
+    assert.deepEqual(old, { account: alice, set: { token: "t", email: "a@b.c" } });
+    assert.deepEqual(fold(old!).accounts.get(alice), { username: alice, token: "t", email: "a@b.c", archived: false });
+    assert.deepEqual(parsePatch(JSON.stringify({ account: alice, set: { label: "Work" } })), { account: alice, set: {} }, "a name-only edit changes nothing");
 });
 
 test("a row is accepted whole or skipped whole", () => {
