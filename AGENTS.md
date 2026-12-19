@@ -50,7 +50,7 @@ Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server se
 - Models in `verify/` mirror code. Change auth flow, relay sealing, revoke SQL, page query or sync: update model same commit, run `verify/run.sh`. Each model keeps broken variant that must fail. Sync tests in `frontend/src/lib/sync.test.ts` and `frontend/src/idb.test.ts` mirror `Sync.tla`.
 - Browser crypto and wire format use standard primitives (WebCrypto, HPKE RFC 9180). Server-internal hashing, MACs, KDFs use BLAKE3.
 - `frontend/src/lib/` imports no app code outside itself (npm packages fine), uses `.ts` extensions so tests run unbundled.
-- Runtime image = `scratch` plus static musl `/eider` plus CA bundle, one layer, uid 65532. Binary writes no files (compose runs it read-only, no capabilities). New runtime file only if binary cannot run without it.
+- Runtime image = `scratch` plus static musl `/eider` plus CA bundle, one layer, uid 65532. arm64 binary is non-PIE (Rust aarch64 musl has no static-pie); accepted over glibc, keep musl. Binary writes no files (compose runs it read-only, no capabilities). New runtime file only if binary cannot run without it.
 - `seal::tests::opens_browser_envelope` pins sealed envelope format. Format changed on purpose: regenerate from `frontend/src/lib/seal.ts`.
 
 ## Style
