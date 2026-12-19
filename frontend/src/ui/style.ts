@@ -28,5 +28,6 @@ export const buttonClass = (tone: Tone = "primary") =>
     `inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 font-medium transition-colors disabled:cursor-not-allowed ${FOCUS} ${TONES[tone]}`;
 
 // Controls that end a card row are pulled out by their own padding, so their text or icon sits on the card's text edge.
-export const ROW_ACTION = "min-h-9 shrink-0 px-3 -mr-3";
+// The negative margin cancels the button's own px-4, so its text ends on the card's text edge.
+export const ROW_ACTION = "min-h-9 shrink-0 -mr-4";
 export const ROW_ICON = "-mr-2.5";
