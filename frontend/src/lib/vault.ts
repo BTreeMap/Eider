@@ -34,6 +34,7 @@ export interface Alias {
     label: string;
     notes: string;
     active: boolean | null;
+    archived: boolean;
 }
 
 type AccountFields = Omit<Account, "username">;
@@ -103,7 +104,7 @@ export function view(log: Log): State {
     const aliases = new Map<Address, Alias>();
     for (const [address, f] of log.aliases)
         if (f.account !== undefined && f.created !== undefined)
-            aliases.set(address, { address, account: f.account, created: f.created, label: f.label ?? "", notes: f.notes ?? "", active: f.active ?? null });
+            aliases.set(address, { address, account: f.account, created: f.created, label: f.label ?? "", notes: f.notes ?? "", active: f.active ?? null, archived: f.archived ?? false });
     return { accounts, aliases };
 }
 
@@ -115,18 +116,20 @@ export function signIn(fresh: Pick<Account, "username" | "token" | "email">): Pa
 }
 
 const str = (v: unknown) => typeof v === "string";
+const bool = (v: unknown) => typeof v === "boolean";
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 // Known fields and their checks. Fields are only ever added, never retyped, so unknown ones are ignored.
 // Retired names, never reused: account "label" (stored rows still carry it; it is ignored).
 const FIELDS: { account: Record<keyof AccountFields, (v: unknown) => boolean>; alias: Record<keyof AliasFields, (v: unknown) => boolean> } = {
-    account: { token: str, email: str, archived: (v) => typeof v === "boolean" },
+    account: { token: str, email: str, archived: bool },
     alias: {
         account: (v) => str(v) && username(v as string) === v,
         created: (v) => Number.isFinite(v),
         label: str,
         notes: str,
-        active: (v) => v === null || typeof v === "boolean",
+        active: (v) => v === null || bool(v),
+        archived: bool,
     },
 };
 
@@ -159,3 +162,6 @@ export function matches(alias: Alias, account: Account | undefined, query: strin
     if (!q) return true;
     return [alias.address, alias.label, alias.notes, account?.username ?? ""].some((f) => f.toLowerCase().includes(q));
 }
+
+// Archiving only hides: archived aliases still forward mail. An account's archive covers its aliases too.
+export const isArchived = (alias: Alias, account: Account | undefined) => alias.archived || (account?.archived ?? false);

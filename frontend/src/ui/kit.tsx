@@ -1,14 +1,36 @@
 import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, ChevronDown, Copy } from "lucide-react";
 import { buttonClass, FOCUS, INPUT, INPUT_GROUP, MONO, TONES, type Tone } from "./style.ts";
 
 export function Button({ tone = "primary", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone }) {
     return <button className={`${buttonClass(tone)} ${className}`} {...rest} />;
 }
 
-// An action shown by its icon alone; label is for screen readers.
+// An action shown by its icon alone; label is for screen readers, title the pointer's tooltip.
 export function IconButton({ label, className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
-    return <button aria-label={label} className={`inline-flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors ${FOCUS} ${TONES.quiet} ${className}`} {...rest} />;
+    return <button aria-label={label} title={label} className={`inline-flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors ${FOCUS} ${TONES.quiet} ${className}`} {...rest} />;
+}
+
+// Content kept off the first screen, such as archived items, behind a quiet toggle.
+// It starts open when there is nothing else to show.
+export function Disclosure({ label, initiallyOpen, children }: { label: string; initiallyOpen: boolean; children: ReactNode }) {
+    const [open, setOpen] = useState(initiallyOpen);
+    const id = useId();
+    return (
+        <>
+            <div className="flex justify-center">
+                <Button tone="quiet" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+                    {label}
+                    <ChevronDown size={16} className={`motion-safe:transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+                </Button>
+            </div>
+            {open && (
+                <div id={id} className="grid grid-cols-1 gap-4">
+                    {children}
+                </div>
+            )}
+        </>
+    );
 }
 
 // A suffix is fixed text inside the box after what the user types, such as "@duck.com".

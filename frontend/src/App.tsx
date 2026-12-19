@@ -95,7 +95,7 @@ function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }) {
         <>
             {snap.error && <Notice>{snap.error}</Notice>}
             <main>
-                {tab === "generate" && <Generate vault={vault} snap={snap} onAddAccount={() => { go("accounts"); setAdding(true); }} />}
+                {tab === "generate" && <Generate vault={vault} snap={snap} onAddAccount={() => { go("accounts"); setAdding(true); }} onShowAccounts={() => go("accounts")} />}
                 {tab === "aliases" && <Aliases vault={vault} snap={snap} />}
                 {tab === "accounts" && <Accounts key={String(adding)} vault={vault} snap={snap} adding={adding} onDone={adding ? () => go("generate") : undefined} />}
                 {tab === "settings" && <Settings vault={vault} onLock={onLock} />}

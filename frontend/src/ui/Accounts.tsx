@@ -3,7 +3,7 @@ import { ddg } from "../relay.ts";
 import { signIn, username, type Account, type Username } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { count } from "./format.ts";
-import { Button, Card, Field, Notice } from "./kit.tsx";
+import { Button, Card, Disclosure, Field, Notice } from "./kit.tsx";
 import { MONO, ROW, ROW_ACTION, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
@@ -30,17 +30,21 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
         onDone?.();
     };
 
+    const all = [...snap.accounts.values()];
+    const [active, archived] = [all.filter((a) => !a.archived), all.filter((a) => a.archived)];
+    const list = (accounts: Account[]) => (
+        <ul className="grid grid-cols-1 gap-3">
+            {accounts.map((a) => (
+                <li key={a.username}>
+                    <AccountRow vault={vault} account={a} aliases={snap.aliases.filter((x) => x.account === a.username).length} />
+                </li>
+            ))}
+        </ul>
+    );
+
     return (
         <div className="grid grid-cols-1 gap-4">
-            {snap.accounts.size > 0 && (
-                <ul className="grid grid-cols-1 gap-3">
-                    {[...snap.accounts.values()].map((a) => (
-                        <li key={a.username}>
-                            <AccountRow vault={vault} account={a} aliases={snap.aliases.filter((x) => x.account === a.username).length} />
-                        </li>
-                    ))}
-                </ul>
-            )}
+            {active.length > 0 && list(active)}
             {step.kind === "closed" && <Button onClick={() => setStep({ kind: "username" })}>Sign in to a Duck account</Button>}
             {step.kind !== "closed" && (
                 <Card className="grid grid-cols-1 gap-4">
@@ -106,6 +110,12 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
                     </div>
                 </Card>
             )}
+            {archived.length > 0 && (
+                <Disclosure label={`${archived.length} archived`} initiallyOpen={active.length === 0}>
+                    <p className="text-center text-muted">Their aliases are archived with them and still forward mail.</p>
+                    {list(archived)}
+                </Disclosure>
+            )}
         </div>
     );
 }
@@ -115,7 +125,7 @@ function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Acc
     const { busy, error, run } = useAction();
     const meta = [count(aliases, "alias", "aliases"), a.email && `forwards to ${a.email}`].filter(Boolean).join(" · ");
     return (
-        <Card className={`grid grid-cols-1 ${a.archived ? "opacity-60" : ""}`}>
+        <Card className="grid grid-cols-1">
             <div className={ROW}>
                 <span className={`min-w-0 flex-1 truncate ${MONO}`}>{a.username}@duck.com</span>
                 <Button tone="quiet" disabled={busy} className={ROW_ACTION} onClick={() => run(() => vault.save({ account: a.username, set: { archived: !a.archived } }))}>

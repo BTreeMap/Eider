@@ -2,13 +2,13 @@ import { useId, useState } from "react";
 import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
 import { recall, remember } from "../local.ts";
 import { ddg } from "../relay.ts";
-import { address } from "../lib/vault.ts";
+import { address, isArchived } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Address, Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
 import { INPUT, MONO, ROW, ROW_ICON, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
-export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Snapshot; onAddAccount: () => void }) {
+export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault: Vault; snap: Snapshot; onAddAccount: () => void; onShowAccounts: () => void }) {
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
     // Each device remembers its own pick: a phone and a laptop can default to different accounts.
     const memory = `account.${vault.keys.userId}`;
@@ -19,16 +19,18 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
     const pick = useId();
     // Until this device picks one, default to the account behind the newest alias.
     const recent = snap.aliases.find((x) => accounts.some((a) => a.username === x.account))?.account;
-    const account = accounts.find((a) => a.username === (picked ?? recent)) ?? accounts[0];
+    const account = accounts.find((a) => a.username === picked) ?? accounts.find((a) => a.username === recent) ?? accounts[0];
 
     if (!account) {
+        const archivedOnly = snap.accounts.size > 0;
         return (
             <Card className="grid grid-cols-1 gap-4">
-                <h2 className={TITLE}>No Duck account yet</h2>
-                <Button onClick={onAddAccount}>Sign in to a Duck account</Button>
+                <h2 className={TITLE}>{archivedOnly ? "Your Duck accounts are archived" : "No Duck account yet"}</h2>
+                {archivedOnly ? <Button onClick={onShowAccounts}>Show Duck accounts</Button> : <Button onClick={onAddAccount}>Sign in to a Duck account</Button>}
             </Card>
         );
     }
+    const recentAliases = snap.aliases.filter((a) => !isArchived(a, snap.accounts.get(a.account))).slice(0, 5);
 
     const generate = () =>
         run(async () => {
@@ -71,11 +73,11 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
                 </Button>
                 {made && <Address value={made} fresh />}
             </Card>
-            {snap.aliases.length > 0 && (
+            {recentAliases.length > 0 && (
                 <Card className="grid grid-cols-1 gap-4">
                     <h2 className={TITLE}>Recent</h2>
                     <ul className="-my-1 divide-y divide-line">
-                        {snap.aliases.slice(0, 5).map((a) => (
+                        {recentAliases.map((a) => (
                             <li key={a.address} className="grid grid-cols-1 py-1">
                                 <div className={ROW}>
                                     <span className={`min-w-0 flex-1 truncate ${MONO}`} title={a.address}>

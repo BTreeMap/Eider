@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Mail, RefreshCw } from "lucide-react";
+import { Archive, ArchiveRestore, Mail, RefreshCw } from "lucide-react";
 import { ddg } from "../relay.ts";
-import { matches, statusText, type Account, type Alias } from "../lib/vault.ts";
+import { isArchived, matches, statusText, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { day } from "./format.ts";
-import { Button, Card, CopyButton, IconButton, Notice } from "./kit.tsx";
+import { Button, Card, CopyButton, Disclosure, IconButton, Notice } from "./kit.tsx";
 import { INLINE, INPUT, MONO, ROW, ROW_ICON } from "./style.ts";
 import { Write } from "./Write.tsx";
 import { useAction } from "./useAction.ts";
@@ -13,10 +13,10 @@ const STEP = 100;
 
 export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     const [query, setQuery] = useState("");
-    const [shown, setShown] = useState(STEP);
+    const archived = (a: Alias) => isArchived(a, snap.accounts.get(a.account));
     const hits = snap.aliases.filter((a) => matches(a, snap.accounts.get(a.account), query));
-    // With one Duck account, naming it on every alias is noise.
-    const many = snap.accounts.size > 1;
+    const list = (aliases: Alias[]) => <AliasList key={query} vault={vault} snap={snap} aliases={aliases} />;
+    const tucked = hits.filter(archived);
 
     return (
         <div className="grid grid-cols-1 gap-4">
@@ -26,32 +26,50 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
                 placeholder={`Search ${snap.aliases.length} aliases`}
                 className={INPUT}
                 value={query}
-                onChange={(e) => {
-                    setQuery(e.target.value);
-                    setShown(STEP);
-                }}
+                onChange={(e) => setQuery(e.target.value)}
             />
             {hits.length === 0 && <p className="py-2 text-center text-muted">{snap.aliases.length ? "No matches" : "No aliases yet"}</p>}
+            {list(hits.filter((a) => !archived(a)))}
+            {tucked.length > 0 && (
+                <Disclosure label={`${tucked.length} archived`} initiallyOpen={snap.aliases.every(archived)}>
+                    <p className="text-center text-muted">Archived aliases still forward mail.</p>
+                    {list(tucked)}
+                </Disclosure>
+            )}
+        </div>
+    );
+}
+
+function AliasList({ vault, snap, aliases }: { vault: Vault; snap: Snapshot; aliases: Alias[] }) {
+    const [shown, setShown] = useState(STEP);
+    // With one active Duck account, naming it on every alias is noise.
+    const many = [...snap.accounts.values()].filter((a) => !a.archived).length > 1;
+    if (!aliases.length) return null;
+    return (
+        <>
             <ul className="grid grid-cols-1 gap-3">
-                {hits.slice(0, shown).map((a) => (
+                {aliases.slice(0, shown).map((a) => (
                     <AliasRow key={a.address} vault={vault} alias={a} account={snap.accounts.get(a.account)} many={many} />
                 ))}
             </ul>
-            {hits.length > shown && (
+            {aliases.length > shown && (
                 <div className="flex justify-center">
                     <Button tone="quiet" onClick={() => setShown(shown + STEP)}>
-                        Show {Math.min(STEP, hits.length - shown)} more
+                        Show {Math.min(STEP, aliases.length - shown)} more
                     </Button>
                 </div>
             )}
-        </div>
+        </>
     );
 }
 
 function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Alias; account: Account | undefined; many: boolean }) {
     const { busy, error, run } = useAction();
     const [writing, setWriting] = useState(false);
-    const save = (set: Partial<Pick<Alias, "label" | "notes">>) => run(() => vault.save({ alias: a.address, set }));
+    const save = (set: Partial<Pick<Alias, "label" | "notes" | "archived">>) => run(() => vault.save({ alias: a.address, set }));
+    // An alias archived with its account comes back with the account, so it has no toggle of its own.
+    const withAccount = account?.archived ?? false;
+    const meta = [day(a.created), (many || withAccount) && `${a.account}@duck.com`, withAccount && "account archived"].filter(Boolean).join(" · ");
     const check = () =>
         run(async () => {
             if (!account) throw new Error(`Sign in to ${a.account}@duck.com first.`);
@@ -83,11 +101,18 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
                     className={`resize-none field-sizing-content ${INLINE}`}
                 />
                 <div className={`${ROW} text-muted`}>
-                    <span className="min-w-0 flex-1 truncate">{many ? `${day(a.created)} · ${a.account}@duck.com` : day(a.created)}</span>
+                    <span className="min-w-0 flex-1 truncate" title={meta}>
+                        {meta}
+                    </span>
                     <Status active={a.active} busy={busy} onCheck={check} />
-                    <IconButton label={`Write from ${a.address}`} aria-expanded={writing} className={`${ROW_ICON} ${writing ? "text-ink" : ""}`} onClick={() => setWriting(!writing)}>
+                    <IconButton label={`Write from ${a.address}`} aria-expanded={writing} className={`${withAccount ? ROW_ICON : ""} ${writing ? "text-ink" : ""}`} onClick={() => setWriting(!writing)}>
                         <Mail size={16} aria-hidden />
                     </IconButton>
+                    {!withAccount && (
+                        <IconButton label={a.archived ? `Unarchive ${a.address}` : `Archive ${a.address}`} title={a.archived ? "Unarchive" : "Archive"} disabled={busy} className={ROW_ICON} onClick={() => save({ archived: !a.archived })}>
+                            {a.archived ? <ArchiveRestore size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
+                        </IconButton>
+                    )}
                 </div>
                 {writing && <Write from={a.address} inbox={account?.email} />}
                 {error && <Notice className="mt-2">{error}</Notice>}

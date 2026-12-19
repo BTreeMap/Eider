@@ -101,7 +101,7 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
             <Card className="grid grid-cols-1 gap-4">
                 <h2 className={TITLE}>Export</h2>
                 <p className="text-muted">Save all your aliases to a file you can open without a passkey.</p>
-                <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases))}>Download aliases</Button>
+                <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases, vault.getSnapshot().accounts))}>Download aliases</Button>
             </Card>
             <div className="flex justify-center">
                 <Button tone="quiet" onClick={onLock}>Lock</Button>

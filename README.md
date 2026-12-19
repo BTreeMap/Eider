@@ -10,6 +10,7 @@ DuckDuckGo gives you private `@duck.com` addresses but no list of them. Eider ke
 - Several Duck accounts in one place. Sign in with the one-time passphrase DuckDuckGo emails you or with an access token, and sign in the same way again when a token stops working.
 - Passkey unlock, with no password and no recovery code.
 - A status check that asks DuckDuckGo whether an alias is still active.
+- Archive for aliases and Duck accounts you no longer use. They move below the list, stay searchable and keep forwarding mail.
 - A CSV export of every alias, so you keep your own copy if you lose every passkey.
 - New mail from an alias: Eider builds the relay address DuckDuckGo needs and opens your mail app. Send it from the inbox your Duck account forwards to.
 - One Docker image and PostgreSQL.
