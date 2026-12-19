@@ -8,6 +8,7 @@ import { Aliases } from "./ui/Aliases.tsx";
 import { Generate } from "./ui/Generate.tsx";
 import { count } from "./ui/format.ts";
 import { Notice } from "./ui/kit.tsx";
+import { TITLE } from "./ui/style.ts";
 import { Settings } from "./ui/Settings.tsx";
 import { SignIn } from "./ui/SignIn.tsx";
 
@@ -37,7 +38,7 @@ export function App() {
         <div className="mx-auto grid min-h-dvh grid-cols-1 max-w-2xl content-start gap-4 px-4 pt-6 pb-24">
             <header className="flex items-center gap-2">
                 <img src="/favicon.svg" alt="" width={28} height={28} />
-                <h1 className="text-lg font-medium tracking-tight">Eider</h1>
+                <h1 className={TITLE}>Eider</h1>
             </header>
             {error && <Notice>{error}</Notice>}
             {vault ? (

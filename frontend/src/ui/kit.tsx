@@ -1,6 +1,6 @@
-import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
-import { buttonClass, FOCUS, INPUT, TONES, type Tone } from "./style.ts";
+import { buttonClass, FOCUS, INPUT, INPUT_GROUP, MONO, TONES, type Tone } from "./style.ts";
 
 export function Button({ tone = "primary", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone }) {
     return <button className={`${buttonClass(tone)} ${className}`} {...rest} />;
@@ -11,18 +11,47 @@ export function IconButton({ label, className = "", ...rest }: ButtonHTMLAttribu
     return <button aria-label={label} className={`inline-flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors ${FOCUS} ${TONES.quiet} ${className}`} {...rest} />;
 }
 
-export function Field({ label, hint, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
+// A suffix is fixed text inside the box after what the user types, such as "@duck.com".
+export function Field({ label, hint, error, suffix, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: ReactNode; error?: string; suffix?: string }) {
+    const id = useId();
+    const ref = useRef<HTMLInputElement>(null);
+    const note = error ?? hint;
+    const described = [suffix && `${id}-suffix`, note && `${id}-note`].filter(Boolean).join(" ") || undefined;
+    const input = (className: string) => <input ref={ref} id={id} className={className} aria-invalid={error ? true : undefined} aria-describedby={described} {...rest} />;
     return (
-        <label className="grid grid-cols-1 gap-1.5">
-            <span className="text-sm font-medium">{label}</span>
-            <input className={INPUT} {...rest} />
-            {hint && <span className="text-sm text-muted">{hint}</span>}
-        </label>
+        <div className="grid grid-cols-1 gap-2">
+            <label htmlFor={id} className="justify-self-start font-medium">
+                {label}
+            </label>
+            {suffix ? (
+                // A click anywhere in the box, the suffix included, lands in the input.
+                <div
+                    className={`cursor-text ${INPUT_GROUP}`}
+                    onMouseDown={(e) => {
+                        if (e.target === ref.current) return;
+                        e.preventDefault();
+                        ref.current?.focus();
+                    }}
+                >
+                    {input("min-w-0 flex-1 self-stretch bg-transparent pl-4 placeholder:text-muted/60 outline-none")}
+                    <span id={`${id}-suffix`} className="shrink-0 pr-4 pl-0.5 text-muted">
+                        {suffix}
+                    </span>
+                </div>
+            ) : (
+                input(INPUT)
+            )}
+            {note && (
+                <span id={`${id}-note`} className={error ? "text-danger" : "text-muted"}>
+                    {note}
+                </span>
+            )}
+        </div>
     );
 }
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-    return <section className={`rounded-xl border border-line bg-surface p-5 ${className}`}>{children}</section>;
+    return <section className={`rounded-xl border border-line bg-surface p-4 ${className}`}>{children}</section>;
 }
 
 const NOTICE = {
@@ -31,9 +60,9 @@ const NOTICE = {
     info: "bg-info-bg text-info",
 } as const;
 
-export function Notice({ children, tone = "error" }: { children: ReactNode; tone?: keyof typeof NOTICE }) {
+export function Notice({ children, tone = "error", className = "" }: { children: ReactNode; tone?: keyof typeof NOTICE; className?: string }) {
     return (
-        <p role={tone === "error" ? "alert" : "status"} className={`rounded-lg px-3 py-2 text-sm ${NOTICE[tone]}`}>
+        <p role={tone === "error" ? "alert" : "status"} className={`rounded-lg px-4 py-2.5 ${NOTICE[tone]} ${className}`}>
             {children}
         </p>
     );
@@ -41,8 +70,8 @@ export function Notice({ children, tone = "error" }: { children: ReactNode; tone
 
 export function Address({ value, fresh = false }: { value: string; fresh?: boolean }) {
     return (
-        <div className={`flex items-center gap-2 rounded-lg py-1 pr-1 pl-3 ${fresh ? "bg-success-bg" : "bg-white/[0.03]"}`}>
-            <span className="min-w-0 flex-1 truncate font-mono text-sm" title={value}>
+        <div className={`flex min-h-11 items-center gap-2 rounded-lg py-1 pr-1 pl-4 ${fresh ? "bg-success-bg" : "bg-white/[0.03]"}`}>
+            <span className={`min-w-0 flex-1 truncate ${MONO}`} title={value}>
                 {value}
             </span>
             <CopyButton text={value} />
@@ -50,12 +79,12 @@ export function Address({ value, fresh = false }: { value: string; fresh?: boole
     );
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, className = "" }: { text: string; className?: string }) {
     const [copied, setCopied] = useState(false);
     return (
         <IconButton
             label={copied ? "Copied" : `Copy ${text}`}
-            className={copied ? "text-success hover:text-success" : ""}
+            className={`${copied ? "text-success hover:text-success" : ""} ${className}`}
             onClick={async () => {
                 await navigator.clipboard.writeText(text);
                 setCopied(true);

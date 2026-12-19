@@ -5,7 +5,7 @@ import * as session from "../session.ts";
 import type { Vault } from "../vault.ts";
 import { day } from "./format.ts";
 import { Button, Card, Notice } from "./kit.tsx";
-import { INLINE } from "./style.ts";
+import { INLINE, ROW, ROW_ACTION, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
 const MAX_LABEL = 64; // MAX_LABEL_LEN in src/api/auth.rs
@@ -36,12 +36,12 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
     return (
         <div className="grid grid-cols-1 gap-4">
             <Card className="grid grid-cols-1 gap-3">
-                <h2 className="text-lg font-medium tracking-tight">Passkeys</h2>
-                {creds === null && <p className="text-sm text-muted">Loading…</p>}
+                <h2 className={TITLE}>Passkeys</h2>
+                {creds === null && <p className="text-muted">Loading…</p>}
                 <ul className="divide-y divide-line">
                     {creds?.map((c) => (
-                        <li key={c.id} className="flex items-center justify-between gap-2 py-2">
-                            <span className="grid grid-cols-1 min-w-0 flex-1">
+                        <li key={c.id} className="flex items-center gap-2 py-2">
+                            <span className="grid min-w-0 flex-1 grid-cols-1">
                                 {c.revoked_ms === null ? (
                                     <input
                                         aria-label={`Name of passkey ${c.label}`}
@@ -57,12 +57,14 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                                                     refresh();
                                                 });
                                         }}
-                                        className={`${INLINE} text-base`}
+                                        className={`truncate ${INLINE}`}
                                     />
                                 ) : (
-                                    <span className="truncate px-1 text-muted">{c.label}</span>
+                                    <span className={`${ROW} text-muted`}>
+                                        <span className="truncate">{c.label}</span>
+                                    </span>
                                 )}
-                                <span className="truncate px-1 text-sm text-muted">
+                                <span className="truncate text-muted">
                                     {c.revoked_ms === null ? `Added ${day(c.created_ms)}` : `Revoked ${day(c.revoked_ms)}`}
                                 </span>
                             </span>
@@ -70,7 +72,7 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                                 <Button
                                     tone="quiet"
                                     disabled={busy}
-                                    className="shrink-0"
+                                    className={ROW_ACTION}
                                     onClick={() => {
                                         if (!confirm(`Revoke "${c.label}"? It will no longer unlock this vault.`)) return;
                                         void run(async () => {
@@ -85,6 +87,11 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                         </li>
                     ))}
                 </ul>
+                {active === 1 && (
+                    <Notice tone="pending">
+                        This is your only passkey. If you lose it, nobody can open this vault. Add one from another provider.
+                    </Notice>
+                )}
                 {error && <Notice>{error}</Notice>}
                 <Button disabled={busy} onClick={() => run(async () => {
                     await session.addPasskey(vault.keys);
@@ -92,18 +99,15 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                 })}>
                     Add a passkey
                 </Button>
-                {active === 1 && (
-                    <Notice tone="pending">
-                        This is your only passkey. If you lose it, nobody can open this vault. Add one from another provider.
-                    </Notice>
-                )}
             </Card>
             <Card className="grid grid-cols-1 gap-3">
-                <h2 className="text-lg font-medium tracking-tight">Export</h2>
-                <p className="text-sm text-muted">A CSV file of all your aliases, in case you lose your passkeys. It isn't encrypted and leaves out access tokens.</p>
+                <h2 className={TITLE}>Export</h2>
+                <p className="text-muted">A CSV file of all your aliases, in case you lose your passkeys. It isn't encrypted and leaves out access tokens.</p>
                 <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases))}>Download aliases</Button>
             </Card>
-            <Button tone="quiet" onClick={onLock}>Lock</Button>
+            <div className="flex justify-center">
+                <Button tone="quiet" onClick={onLock}>Lock</Button>
+            </div>
         </div>
     );
 }
