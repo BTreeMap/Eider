@@ -31,10 +31,16 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
     };
 
     return (
-        <div className="grid grid-cols-1 gap-3">
-            {[...snap.accounts.values()].map((a) => (
-                <AccountRow key={a.username} vault={vault} account={a} aliases={snap.aliases.filter((x) => x.account === a.username).length} />
-            ))}
+        <div className="grid grid-cols-1 gap-4">
+            {snap.accounts.size > 0 && (
+                <ul className="grid grid-cols-1 gap-3">
+                    {[...snap.accounts.values()].map((a) => (
+                        <li key={a.username}>
+                            <AccountRow vault={vault} account={a} aliases={snap.aliases.filter((x) => x.account === a.username).length} />
+                        </li>
+                    ))}
+                </ul>
+            )}
             {step.kind === "closed" && <Button onClick={() => setStep({ kind: "username" })}>Sign in to a Duck account</Button>}
             {step.kind !== "closed" && (
                 <Card className="grid grid-cols-1 gap-4">
@@ -58,7 +64,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
                     {step.kind === "otp" && (
                         <Field
                             label="One-time passphrase"
-                            hint={`DuckDuckGo sent it to the inbox ${step.username}@duck.com forwards to.`}
+                            hint={`Check the inbox ${step.username}@duck.com forwards to.`}
                             value={secret}
                             onChange={(e) => setSecret(e.target.value)}
                             autoFocus

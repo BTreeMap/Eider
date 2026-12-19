@@ -40,7 +40,7 @@ await page.getByLabel("Duck address").fill("alice@duck.com");
 await page.getByRole("button", { name: "Use an access token" }).click();
 await page.getByLabel("Access token").fill("tok-123");
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
-await page.getByLabel("Used for").waitFor();
+await page.getByLabel("Site", { exact: true }).waitFor();
 await page.waitForFunction(() => !document.body.innerText.includes("waiting to sync"));
 await page.getByRole("button", { name: "Accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();

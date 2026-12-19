@@ -27,5 +27,5 @@
 }
 
 body {
-    @apply bg-canvas font-sans text-base/6 text-ink antialiased sm:text-sm/6;
+    @apply bg-canvas font-sans text-base/6 text-pretty text-ink antialiased sm:text-sm/6;
 }

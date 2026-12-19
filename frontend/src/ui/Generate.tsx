@@ -4,7 +4,7 @@ import { ddg } from "../relay.ts";
 import { address, type Username } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Address, Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
-import { INPUT, MONO, ROW_ICON, TITLE } from "./style.ts";
+import { INPUT, MONO, ROW, ROW_ICON, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
 export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Snapshot; onAddAccount: () => void }) {
@@ -20,9 +20,8 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
 
     if (!account) {
         return (
-            <Card className="grid grid-cols-1 gap-3">
+            <Card className="grid grid-cols-1 gap-4">
                 <h2 className={TITLE}>No Duck account yet</h2>
-                <p className="text-muted">Eider creates aliases through your Duck accounts.</p>
                 <Button onClick={onAddAccount}>Sign in to a Duck account</Button>
             </Card>
         );
@@ -58,7 +57,7 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
                         </div>
                     </div>
                 )}
-                <Field label="Used for" placeholder="e.g. github.com" value={label} onChange={(e) => setLabel(e.target.value)} />
+                <Field label="Site" placeholder="e.g. github.com" value={label} onChange={(e) => setLabel(e.target.value)} />
                 {error && <Notice>{error}</Notice>}
                 <Button onClick={generate} disabled={busy}>
                     <Plus size={18} aria-hidden />
@@ -67,18 +66,22 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
                 {made && <Address value={made} fresh />}
             </Card>
             {snap.aliases.length > 0 && (
-                <Card className="grid grid-cols-1 gap-1">
-                    <h2 className="font-medium text-muted">Recent</h2>
-                    <ul className="divide-y divide-line">
+                <Card className="grid grid-cols-1 gap-4">
+                    <h2 className={TITLE}>Recent</h2>
+                    <ul className="-my-1 divide-y divide-line">
                         {snap.aliases.slice(0, 5).map((a) => (
-                            <li key={a.address} className="flex items-center gap-2 py-2">
-                                <span className="grid min-w-0 flex-1 grid-cols-1">
-                                    <span className={`truncate ${MONO}`} title={a.address}>
+                            <li key={a.address} className="grid grid-cols-1 py-1">
+                                <div className={ROW}>
+                                    <span className={`min-w-0 flex-1 truncate ${MONO}`} title={a.address}>
                                         {a.address}
                                     </span>
-                                    {a.label && <span className="truncate text-muted">{a.label}</span>}
-                                </span>
-                                <CopyButton text={a.address} className={ROW_ICON} />
+                                    <CopyButton text={a.address} className={ROW_ICON} />
+                                </div>
+                                {a.label && (
+                                    <p className={`${ROW} text-muted`}>
+                                        <span className="truncate">{a.label}</span>
+                                    </p>
+                                )}
                             </li>
                         ))}
                     </ul>

@@ -18,7 +18,7 @@ export function Write({ from, inbox }: { from: string; inbox: string | undefined
                     </a>
                 </>
             )}
-            <p className="text-muted">Send it from {inbox || "the inbox this Duck account forwards to"}. The recipient sees this alias as the sender.</p>
+            <p className="text-muted">Send it from {inbox || "the inbox this Duck account forwards to"}; the recipient sees this alias as the sender.</p>
         </div>
     );
 }

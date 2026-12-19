@@ -26,7 +26,7 @@ export async function api<T>(method: "GET" | "POST", path: string, body?: unknow
 export function explain(e: unknown): string {
     if (e instanceof ApiError) {
         if (e.code === "upstream") {
-            if (e.upstream === 401) return "DuckDuckGo rejected the sign-in. Sign in to this Duck account again.";
+            if (e.upstream === 401) return "DuckDuckGo signed this account out. Sign in to it again.";
             return e.upstream ? `DuckDuckGo returned an error (${e.upstream}).` : "Can't reach DuckDuckGo.";
         }
         const known: Record<string, string> = {

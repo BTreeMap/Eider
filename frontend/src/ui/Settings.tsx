@@ -35,13 +35,13 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
 
     return (
         <div className="grid grid-cols-1 gap-4">
-            <Card className="grid grid-cols-1 gap-3">
+            <Card className="grid grid-cols-1 gap-4">
                 <h2 className={TITLE}>Passkeys</h2>
                 {creds === null && <p className="text-muted">Loading…</p>}
-                <ul className="divide-y divide-line">
+                <ul className="-my-1 divide-y divide-line">
                     {creds?.map((c) => (
-                        <li key={c.id} className="flex items-center gap-2 py-2">
-                            <span className="grid min-w-0 flex-1 grid-cols-1">
+                        <li key={c.id} className="grid grid-cols-1 py-1">
+                            <div className={ROW}>
                                 {c.revoked_ms === null ? (
                                     <input
                                         aria-label={`Name of passkey ${c.label}`}
@@ -57,39 +57,37 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                                                     refresh();
                                                 });
                                         }}
-                                        className={`truncate ${INLINE}`}
+                                        className={`flex-1 truncate ${INLINE}`}
                                     />
                                 ) : (
-                                    <span className={`${ROW} text-muted`}>
-                                        <span className="truncate">{c.label}</span>
-                                    </span>
+                                    <span className="min-w-0 flex-1 truncate text-muted">{c.label}</span>
                                 )}
-                                <span className="truncate text-muted">
-                                    {c.revoked_ms === null ? `Added ${day(c.created_ms)}` : `Revoked ${day(c.revoked_ms)}`}
-                                </span>
-                            </span>
-                            {c.revoked_ms === null && active > 1 && (
-                                <Button
-                                    tone="quiet"
-                                    disabled={busy}
-                                    className={ROW_ACTION}
-                                    onClick={() => {
-                                        if (!confirm(`Revoke "${c.label}"? It will no longer unlock this vault.`)) return;
-                                        void run(async () => {
-                                            await session.revokePasskey(vault.keys, c.id);
-                                            refresh();
-                                        });
-                                    }}
-                                >
-                                    Revoke
-                                </Button>
-                            )}
+                                {c.revoked_ms === null && active > 1 && (
+                                    <Button
+                                        tone="quiet"
+                                        disabled={busy}
+                                        className={ROW_ACTION}
+                                        onClick={() => {
+                                            if (!confirm(`Revoke "${c.label}"? It will no longer unlock this vault.`)) return;
+                                            void run(async () => {
+                                                await session.revokePasskey(vault.keys, c.id);
+                                                refresh();
+                                            });
+                                        }}
+                                    >
+                                        Revoke
+                                    </Button>
+                                )}
+                            </div>
+                            <p className={`${ROW} text-muted`}>
+                                <span className="truncate">{c.revoked_ms === null ? `Added ${day(c.created_ms)}` : `Revoked ${day(c.revoked_ms)}`}</span>
+                            </p>
                         </li>
                     ))}
                 </ul>
                 {active === 1 && (
                     <Notice tone="pending">
-                        This is your only passkey. If you lose it, nobody can open this vault. Add one from another provider.
+                        This is your only passkey. Add one from another provider in case you lose it.
                     </Notice>
                 )}
                 {error && <Notice>{error}</Notice>}
@@ -100,9 +98,9 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                     Add a passkey
                 </Button>
             </Card>
-            <Card className="grid grid-cols-1 gap-3">
+            <Card className="grid grid-cols-1 gap-4">
                 <h2 className={TITLE}>Export</h2>
-                <p className="text-muted">A CSV file of all your aliases, in case you lose your passkeys. It isn't encrypted and leaves out access tokens.</p>
+                <p className="text-muted">Save all your aliases to a file you can open without a passkey.</p>
                 <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases))}>Download aliases</Button>
             </Card>
             <div className="flex justify-center">

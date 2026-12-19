@@ -19,7 +19,7 @@ export function SignIn({ onUnlock }: { onUnlock: (keys: Keys) => void }) {
             {registering && (
                 <>
                     <Field label="Invite" value={invite} onChange={(e) => setInvite(e.target.value)} hint={<>Run <code className="font-mono">eider invite</code> on the server.</>} autoComplete="off" spellCheck={false} />
-                    <Notice tone="info">Only your passkeys open this vault. Add a second one in Settings, so losing one doesn't lose your aliases.</Notice>
+                    <Notice tone="info">Only your passkeys open this vault. Add a second one in Settings as a backup.</Notice>
                 </>
             )}
             {error && <Notice>{error}</Notice>}

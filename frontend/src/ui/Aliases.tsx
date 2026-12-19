@@ -68,8 +68,8 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
                     <CopyButton text={a.address} className={ROW_ICON} />
                 </div>
                 <input
-                    aria-label={`Use of ${a.address}`}
-                    placeholder="Used for"
+                    aria-label={`Site of ${a.address}`}
+                    placeholder="Site"
                     defaultValue={a.label}
                     onBlur={(e) => e.target.value !== a.label && save({ label: e.target.value.trim() })}
                     className={`truncate ${INLINE}`}
