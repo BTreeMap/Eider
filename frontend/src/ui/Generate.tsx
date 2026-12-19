@@ -10,9 +10,11 @@ import { useAction } from "./useAction.ts";
 
 export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault: Vault; snap: Snapshot; onAddAccount: () => void; onShowAccounts: () => void }) {
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
-    // Each device remembers its own pick: a phone and a laptop can default to different accounts.
+    // Each device keeps its own default: the account set in Settings, else its last pick.
+    // A phone and a laptop can default to different accounts.
     const memory = `account.${vault.keys.userId}`;
-    const [picked, setPicked] = useState(() => recall(memory));
+    const [pinned] = useState(() => recall(`pin.${vault.keys.userId}`));
+    const [picked, setPicked] = useState(() => pinned ?? recall(memory));
     const [label, setLabel] = useState("");
     const [made, setMade] = useState<string | null>(null);
     const { busy, error, run } = useAction();
@@ -53,7 +55,7 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
                         <div className="relative grid grid-cols-1">
                             <select id={pick} className={`appearance-none pr-10 ${INPUT}`} value={account.username} onChange={(e) => {
                                     setPicked(e.target.value);
-                                    remember(memory, e.target.value);
+                                    if (!pinned) remember(memory, e.target.value);
                                 }}>
                                 {accounts.map((a) => (
                                     <option key={a.username} value={a.username}>

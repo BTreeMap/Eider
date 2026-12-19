@@ -59,7 +59,14 @@ export class Vault {
         const bodies = await Promise.all(entries.map(([, row]) => v.decrypt(row)));
         entries.forEach(([key], i) => v.outbox.set(key, bodies[i]));
         v.emit();
-        await v.sync().catch((e) => v.fail(e));
+        // An ended session ends the open; other failures (offline) still show the cached vault.
+        await v.sync().catch((e) => {
+            if (e instanceof ApiError && e.code === "unauthorized") {
+                v.lock();
+                throw e;
+            }
+            v.fail(e);
+        });
         void v.flush();
         return v;
     }

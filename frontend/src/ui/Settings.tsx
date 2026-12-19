@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { api } from "../api.ts";
+import { kept } from "../idb.ts";
 import { aliasesCsv } from "../lib/export.ts";
+import { forget, isOn, recall, remember, setOn, type Switch as Pref } from "../local.ts";
 import * as session from "../session.ts";
-import type { Vault } from "../vault.ts";
+import type { Snapshot, Vault } from "../vault.ts";
 import { day } from "./format.ts";
-import { Button, Card, Notice } from "./kit.tsx";
-import { INLINE, ROW, ROW_ACTION, TITLE } from "./style.ts";
+import { Button, Card, Notice, Switch } from "./kit.tsx";
+import { FOCUS, INLINE, ROW, ROW_ACTION, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
 const MAX_LABEL = 64; // MAX_LABEL_LEN in src/api/auth.rs
@@ -17,7 +20,7 @@ interface Credential {
     revoked_ms: number | null;
 }
 
-export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }) {
+export function Settings({ vault, snap, onLock }: { vault: Vault; snap: Snapshot; onLock: () => void }) {
     const [creds, setCreds] = useState<Credential[] | null>(null);
     const [version, setVersion] = useState(0);
     const { busy, error, run } = useAction();
@@ -98,6 +101,7 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                     Add a passkey
                 </Button>
             </Card>
+            <Device vault={vault} snap={snap} />
             <Card className="grid grid-cols-1 gap-4">
                 <h2 className={TITLE}>Export</h2>
                 <p className="text-muted">Save all your aliases to a file you can open without a passkey.</p>
@@ -107,6 +111,74 @@ export function Settings({ vault, onLock }: { vault: Vault; onLock: () => void }
                 <Button tone="quiet" onClick={onLock}>Lock</Button>
             </div>
         </div>
+    );
+}
+
+// Choices for this browser only: another device keeps its own.
+function Device({ vault, snap }: { vault: Vault; snap: Snapshot }) {
+    const [prefs, setPrefs] = useState({ stay: isOn("stay"), prompt: isOn("prompt") });
+    const pinKey = `pin.${vault.keys.userId}`;
+    const [pin, setPin] = useState(() => recall(pinKey) ?? "");
+    const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
+    const pick = useId();
+    const toggle = (pref: Pref, on: boolean) => {
+        setOn(pref, on);
+        setPrefs({ ...prefs, [pref]: on });
+        if (pref === "stay") void (on ? kept.put(vault.keys) : kept.clear());
+    };
+
+    return (
+        <Card className="grid grid-cols-1 gap-4">
+            <h2 className={TITLE}>This device</h2>
+            <ul className="-my-1 divide-y divide-line">
+                <Setting label="Stay unlocked" hint="Reloading or reopening Eider skips the passkey until you lock." on={prefs.stay} onChange={(on) => toggle("stay", on)} />
+                <Setting label="Ask for a passkey on open" hint="Skips the Unlock button when Eider opens locked." on={prefs.prompt} onChange={(on) => toggle("prompt", on)} />
+                {accounts.length > 1 && (
+                    <li className={`${ROW} py-1`}>
+                        <label htmlFor={pick} className="min-w-0 flex-1 truncate">
+                            Default account
+                        </label>
+                        <span className="relative -mr-2 flex min-w-0">
+                            <select
+                                id={pick}
+                                value={pin}
+                                onChange={(e) => {
+                                    setPin(e.target.value);
+                                    if (e.target.value) remember(pinKey, e.target.value);
+                                    else forget(pinKey);
+                                }}
+                                className={`min-h-9 min-w-0 appearance-none truncate rounded-md bg-transparent py-1.5 pr-7 pl-2 text-right text-muted [text-align-last:right] transition-colors hover:bg-white/5 hover:text-ink ${FOCUS}`}
+                            >
+                                <option value="">Last used here</option>
+                                {accounts.map((a) => (
+                                    <option key={a.username} value={a.username}>
+                                        {a.username}@duck.com
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown size={16} className="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 text-muted" aria-hidden />
+                        </span>
+                    </li>
+                )}
+            </ul>
+        </Card>
+    );
+}
+
+function Setting({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
+    const id = useId();
+    return (
+        <li className="grid grid-cols-1 py-1">
+            <div className={ROW}>
+                <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+                    {label}
+                </label>
+                <Switch id={id} on={on} onChange={onChange} aria-describedby={`${id}-hint`} />
+            </div>
+            <p id={`${id}-hint`} className="pb-2 text-muted">
+                {hint}
+            </p>
+        </li>
     );
 }
 

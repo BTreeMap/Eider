@@ -57,11 +57,27 @@ await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click()
 await page.getByText("alice@duck.com").waitFor();
 step("lock waits for a tap; unlocked again, account decrypted from server");
 
-// A device that has unlocked before opens the passkey prompt on load.
+// "Stay unlocked" (on by default) reopens the vault on reload without a passkey; turned off, the
+// passkey prompt opens on load instead.
+let logins = 0;
+page.on("requestfinished", (r) => r.url().endsWith("/api/v1/login/finish") && logins++);
+const reopened = async () => {
+    await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click({ timeout: 15000 });
+    await page.getByText("alice@duck.com").waitFor();
+};
 await page.reload();
-await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click({ timeout: 15000 });
-await page.getByText("alice@duck.com").waitFor();
-step("fresh page load opens the passkey prompt and syncs");
+await reopened();
+if (logins !== 0) throw new Error("a reload asked for a passkey with Stay unlocked on");
+step("reload keeps the vault unlocked without a passkey");
+await page.getByRole("button", { name: "Settings" }).click();
+await page.getByRole("switch", { name: "Stay unlocked" }).click();
+await page.reload();
+await reopened();
+if (logins !== 1) throw new Error(`with Stay unlocked off, expected one passkey sign-in on reload, saw ${logins}`);
+await page.getByRole("button", { name: "Settings" }).click();
+await page.getByRole("switch", { name: "Stay unlocked" }).click();
+await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
+step("with Stay unlocked off, a reload opens the passkey prompt and syncs");
 
 // An edit appends a newer row for the same item; after a reload the newest row must win.
 const toggle = async (from, to) => {

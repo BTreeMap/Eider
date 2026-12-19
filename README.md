@@ -8,7 +8,7 @@ DuckDuckGo gives you private `@duck.com` addresses but no list of them. Eider ke
 
 - A searchable record of every alias, with the site you used it for and your notes.
 - Several Duck accounts in one place. Sign in with the one-time passphrase DuckDuckGo emails you or with an access token, and sign in the same way again when a token stops working.
-- Passkey unlock, with no password and no recovery code.
+- Passkey unlock, with no password and no recovery code. A device stays unlocked across reloads until you lock it, unless you turn that off.
 - A status check that asks DuckDuckGo whether an alias is still active.
 - Archive for aliases and Duck accounts you no longer use. They move below the list, stay searchable and keep forwarding mail.
 - A CSV export of every alias, so you keep your own copy if you lose every passkey.
@@ -103,6 +103,8 @@ We assume the server is honest while it is not compromised, and that a CDN or pr
 | Stolen session cookie | Until the cookie expires (30 days): reading ciphertext, appending rows and using the relay; no decryption. Within two minutes of issue, also adding a passkey, which can then sign in later and revoke yours |
 | Live compromise of the server | Tokens in relay calls made during the compromise, and the ability to serve altered JavaScript |
 | Leak of `EIDER_SERVER_SECRET` | Recorded relay traffic can be decrypted and sessions forged; the vault stays sealed |
+
+By default a device stays unlocked across reloads and restarts: the browser keeps the vault key in its own storage until you lock or the 30-day session ends. Anyone who can use that browser can open the vault in the meantime, so turn off Stay unlocked under Settings on a shared computer.
 
 Only your passkeys can open the vault. If you lose all of them, the list stored in Eider is gone, though the aliases keep forwarding mail at DuckDuckGo. Keep at least two passkeys, ideally with different providers. Every passkey unwraps the same vault key, so the vault is only as strong as the weakest provider holding one.
 

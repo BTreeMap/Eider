@@ -1,4 +1,4 @@
-// Preferences kept on this device only. Storage can be unavailable; a lost preference only costs a default.
+// Preferences kept on this device only, never synced. Storage can be unavailable; a lost preference only costs a default.
 export function recall(key: string): string | null {
     try {
         return localStorage.getItem(`eider.${key}`);
@@ -14,3 +14,16 @@ export function remember(key: string, value: string): void {
         // The default is fine.
     }
 }
+
+export function forget(key: string): void {
+    try {
+        localStorage.removeItem(`eider.${key}`);
+    } catch {
+        // Nothing stored, nothing to forget.
+    }
+}
+
+// On unless turned off: "stay" keeps the vault unlocked across reloads, "prompt" opens the passkey prompt on load.
+export type Switch = "stay" | "prompt";
+export const isOn = (s: Switch) => recall(s) !== "off";
+export const setOn = (s: Switch, on: boolean) => remember(s, on ? "on" : "off");

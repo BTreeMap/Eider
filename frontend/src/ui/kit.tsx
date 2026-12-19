@@ -11,6 +11,22 @@ export function IconButton({ label, className = "", ...rest }: ButtonHTMLAttribu
     return <button aria-label={label} title={label} className={`inline-flex size-9 shrink-0 items-center justify-center rounded-lg transition-colors ${FOCUS} ${TONES.quiet} ${className}`} {...rest} />;
 }
 
+// An on/off control; give it a <label htmlFor> naming the setting.
+export function Switch({ on, onChange, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onChange"> & { on: boolean; onChange: (on: boolean) => void }) {
+    return (
+        <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            onClick={() => onChange(!on)}
+            className={`inline-flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors ${on ? "bg-ink" : "bg-white/15"} ${FOCUS}`}
+            {...rest}
+        >
+            <span className={`size-5 rounded-full motion-safe:transition-transform ${on ? "translate-x-4 bg-canvas" : "bg-ink/80"}`} />
+        </button>
+    );
+}
+
 // Content kept off the first screen, such as archived items, behind a quiet toggle.
 // It starts open when there is nothing else to show.
 export function Disclosure({ label, initiallyOpen, children }: { label: string; initiallyOpen: boolean; children: ReactNode }) {
