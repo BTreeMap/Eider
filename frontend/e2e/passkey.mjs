@@ -85,19 +85,23 @@ await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click()
 step("with Stay unlocked off, a reload opens the passkey prompt and syncs");
 
 // An edit appends a newer row for the same item; after a reload the newest row must win.
-const toggle = async (from, to) => {
-    await page.getByRole("button", { name: from, exact: true }).click();
-    await page.getByRole("button", { name: to, exact: true }).waitFor();
+// Archiving asks first (answer "ask"), until "Don't ask again" is ticked (answer "stop").
+const dialog = () => page.getByRole("dialog");
+const toggle = async (from, to, answer) => {
+    await page.locator("main").getByRole("button", { name: from, exact: true }).click();
+    if (answer === "stop") await dialog().getByLabel("Don't ask again").check();
+    if (answer) await dialog().getByRole("button", { name: from, exact: true }).click();
+    await page.locator("main").getByRole("button", { name: to, exact: true }).waitFor();
     await synced();
 };
-await toggle("Archive", "Unarchive");
+await toggle("Archive", "Unarchive", "ask");
 await toggle("Unarchive", "Archive");
 await page.reload();
 await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click({ timeout: 15000 });
 await page.getByText("alice@duck.com").waitFor();
 if (await page.getByRole("button", { name: "Unarchive", exact: true }).count()) throw new Error("newest edit lost after reload: still archived");
 step("edits append rows and the newest wins after reload");
-await toggle("Archive", "Unarchive");
+await toggle("Archive", "Unarchive", "stop");
 
 // Signing in to a known account refreshes its token in place: one account, label kept.
 await page.getByRole("button", { name: "Sign in to a Duck account" }).click();
@@ -109,6 +113,12 @@ await synced();
 if ((await page.getByText("alice@duck.com").count()) !== 1) throw new Error("signing in again duplicated the account");
 if (!(await page.getByRole("button", { name: "Unarchive", exact: true }).count())) throw new Error("signing in again lost the archive flag");
 step("signing in to a known account updates it in place");
+await toggle("Unarchive", "Archive");
+await page.locator("main").getByRole("button", { name: "Archive", exact: true }).click();
+await page.locator("main").getByRole("button", { name: "Unarchive", exact: true }).waitFor();
+if (await dialog().count()) throw new Error("archiving asked again after Don't ask again");
+await synced();
+step("archiving asks first, until told not to");
 
 // The session is still fresh from sign-in, so answer the first passkey change with reauth,
 // as the server would after two minutes, to drive the confirmation path (a sign-in bound to this user).
@@ -161,8 +171,8 @@ step("second passkey unlocks the same vault");
 await reauthOnce("**/api/v1/credentials/*/revoke");
 await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: false });
 await page.getByRole("button", { name: "Settings" }).click();
-page.once("dialog", (d) => d.accept());
 await page.getByRole("button", { name: "Revoke" }).first().click();
+await dialog().getByRole("button", { name: "Revoke" }).click();
 await page.getByRole("alert").waitFor({ timeout: 45000 });
 if (confirms !== 1) throw new Error("a cancelled confirmation must not complete");
 const status = await page.evaluate(async () => (await fetch("/api/v1/credentials")).status);
@@ -173,9 +183,9 @@ await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: sec
 step("cancelled confirmation keeps the session and the unlocked vault");
 
 await reauthOnce("**/api/v1/credentials/*/revoke");
-page.once("dialog", (d) => d.accept());
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Revoke" }).first().click();
+await dialog().getByRole("button", { name: "Revoke" }).click();
 await page.getByText("revoked").waitFor({ timeout: 15000 });
 if (await page.getByRole("button", { name: "Revoke" }).count()) throw new Error("last passkey still revocable");
 await page.getByText("This is your only passkey").waitFor();

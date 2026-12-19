@@ -10,11 +10,11 @@ DuckDuckGo gives you private `@duck.com` addresses but no list of them. A few mo
 - Several Duck accounts side by side; each device can default to a different one.
 - Passkey unlock, with no password. A device stays unlocked until you lock it.
 - A check that asks DuckDuckGo whether an alias still forwards.
-- Archive for aliases and accounts you no longer use. They leave the main list and keep forwarding mail.
-- New mail from an alias, through your own mail app.
-- A CSV export of the whole list.
+- Archive for aliases you no longer use: they leave the main list and keep forwarding mail. An archived account stops being offered for new aliases.
 
 Eider never turns an alias off. A mis-tap should not stop your mail; use the banner in a forwarded email instead.
+- New mail from an alias, through your own mail app.
+- A CSV export of the whole list.
 
 ## Before you start
 

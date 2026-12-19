@@ -8,6 +8,7 @@ import * as session from "../session.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { day } from "./format.ts";
 import { Button, Card, Notice, Switch } from "./kit.tsx";
+import { useConfirm } from "./useConfirm.tsx";
 import { FOCUS, INLINE, ROW, ROW_ACTION, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
@@ -24,6 +25,7 @@ export function Settings({ vault, snap, onLock }: { vault: Vault; snap: Snapshot
     const [creds, setCreds] = useState<Credential[] | null>(null);
     const [version, setVersion] = useState(0);
     const { busy, error, run } = useAction();
+    const [dialog, confirm] = useConfirm();
 
     useEffect(() => {
         let live = true;
@@ -70,8 +72,8 @@ export function Settings({ vault, snap, onLock }: { vault: Vault; snap: Snapshot
                                         tone="quiet"
                                         disabled={busy}
                                         className={ROW_ACTION}
-                                        onClick={() => {
-                                            if (!confirm(`Revoke "${c.label}"? It won't unlock your vault anymore.`)) return;
+                                        onClick={async () => {
+                                            if (!(await confirm({ title: `Revoke "${c.label}"?`, body: "It won't unlock your vault anymore.", action: "Revoke", danger: true }))) return;
                                             void run(async () => {
                                                 await session.revokePasskey(vault.keys, c.id);
                                                 refresh();
@@ -105,18 +107,19 @@ export function Settings({ vault, snap, onLock }: { vault: Vault; snap: Snapshot
             <Card className="grid grid-cols-1 gap-4">
                 <h2 className={TITLE}>Export</h2>
                 <p className="text-muted">Save all your aliases to a file you can open without a passkey.</p>
-                <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases, vault.getSnapshot().accounts))}>Download aliases</Button>
+                <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases))}>Download aliases</Button>
             </Card>
             <div className="flex justify-center">
                 <Button tone="quiet" onClick={onLock}>Lock</Button>
             </div>
+            {dialog}
         </div>
     );
 }
 
 // Choices for this browser only: another device keeps its own.
 function Device({ vault, snap }: { vault: Vault; snap: Snapshot }) {
-    const [prefs, setPrefs] = useState({ stay: isOn("stay"), prompt: isOn("prompt"), sites: isOn("sites") });
+    const [prefs, setPrefs] = useState({ stay: isOn("stay"), prompt: isOn("prompt"), sites: isOn("sites"), archive: isOn("archive") });
     const pinKey = `pin.${vault.keys.userId}`;
     const [pin, setPin] = useState(() => recall(pinKey) ?? "");
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
@@ -134,6 +137,7 @@ function Device({ vault, snap }: { vault: Vault; snap: Snapshot }) {
                 <Setting label="Stay unlocked" hint="Reloading or reopening Eider won't ask for a passkey until you lock." on={prefs.stay} onChange={(on) => toggle("stay", on)} />
                 <Setting label="Ask for a passkey when Eider opens" hint="Saves you a tap on Unlock." on={prefs.prompt} onChange={(on) => toggle("prompt", on)} />
                 <Setting label="Limit sites to web addresses" hint="Pasted links shorten to their address, like github.com." on={prefs.sites} onChange={(on) => toggle("sites", on)} />
+                <Setting label="Ask before archiving" hint="Shows what archiving changes before it happens." on={prefs.archive} onChange={(on) => toggle("archive", on)} />
                 {accounts.length > 1 && (
                     <li className="grid grid-cols-1 py-1">
                         <div className={ROW}>

@@ -3,7 +3,7 @@ import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
 import { isOn, recall, remember } from "../local.ts";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
 import { ddg } from "../relay.ts";
-import { address, isArchived } from "../lib/vault.ts";
+import { address } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Address, Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
 import { INPUT, MONO, ROW, ROW_ICON, TITLE } from "./style.ts";
@@ -37,7 +37,7 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
             </Card>
         );
     }
-    const recentAliases = snap.aliases.filter((a) => !isArchived(a, snap.accounts.get(a.account))).slice(0, 5);
+    const recentAliases = snap.aliases.filter((a) => !a.archived).slice(0, 5);
 
     const generate = () =>
         run(async () => {
