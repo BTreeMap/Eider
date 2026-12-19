@@ -116,7 +116,7 @@ export function Settings({ vault, snap, onLock }: { vault: Vault; snap: Snapshot
 
 // Choices for this browser only: another device keeps its own.
 function Device({ vault, snap }: { vault: Vault; snap: Snapshot }) {
-    const [prefs, setPrefs] = useState({ stay: isOn("stay"), prompt: isOn("prompt") });
+    const [prefs, setPrefs] = useState({ stay: isOn("stay"), prompt: isOn("prompt"), sites: isOn("sites") });
     const pinKey = `pin.${vault.keys.userId}`;
     const [pin, setPin] = useState(() => recall(pinKey) ?? "");
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
@@ -133,6 +133,7 @@ function Device({ vault, snap }: { vault: Vault; snap: Snapshot }) {
             <ul className="-my-1 divide-y divide-line">
                 <Setting label="Stay unlocked" hint="Reloading or reopening Eider won't ask for a passkey until you lock." on={prefs.stay} onChange={(on) => toggle("stay", on)} />
                 <Setting label="Ask for a passkey when Eider opens" hint="Saves you a tap on Unlock." on={prefs.prompt} onChange={(on) => toggle("prompt", on)} />
+                <Setting label="Limit sites to web addresses" hint="Pasted links shorten to their address, like github.com." on={prefs.sites} onChange={(on) => toggle("sites", on)} />
                 {accounts.length > 1 && (
                     <li className="grid grid-cols-1 py-1">
                         <div className={ROW}>

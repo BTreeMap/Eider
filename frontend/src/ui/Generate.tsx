@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
-import { recall, remember } from "../local.ts";
+import { isOn, recall, remember } from "../local.ts";
+import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
 import { ddg } from "../relay.ts";
 import { address, isArchived } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
@@ -16,6 +17,10 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
     const [pinned] = useState(() => recall(`pin.${vault.keys.userId}`));
     const [picked, setPicked] = useState(() => pinned ?? recall(memory));
     const [label, setLabel] = useState("");
+    // Checked when the field loses focus or on New alias, never while typing.
+    const [strict] = useState(() => isOn("sites"));
+    const [checked, setChecked] = useState(false);
+    const site = strict ? webAddress(label) : label.trim();
     const [made, setMade] = useState<string | null>(null);
     const { busy, error, run } = useAction();
     const pick = useId();
@@ -36,12 +41,14 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
 
     const generate = () =>
         run(async () => {
+            if (site === null) return setChecked(true);
             const raw = await ddg.generate(account.token);
             const fresh = address(raw);
             if (!fresh) throw new Error(`DuckDuckGo sent an unexpected address: ${raw}`);
-            await vault.save({ alias: fresh, set: { account: account.username, created: Date.now(), label: label.trim(), active: true } });
+            await vault.save({ alias: fresh, set: { account: account.username, created: Date.now(), label: site, active: true } });
             setMade(fresh);
             setLabel("");
+            setChecked(false);
         });
 
     return (
@@ -67,7 +74,19 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
                         </div>
                     </div>
                 )}
-                <Field label="Site" placeholder="e.g. github.com" value={label} onChange={(e) => setLabel(e.target.value)} />
+                <Field
+                    label="Site"
+                    placeholder="github.com"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    onBlur={() => {
+                        setChecked(true);
+                        if (site) setLabel(site);
+                    }}
+                    error={checked && site === null ? NOT_WEB_ADDRESS : undefined}
+                    autoCapitalize={strict ? "none" : undefined}
+                    spellCheck={strict ? false : undefined}
+                />
                 {error && <Notice>{error}</Notice>}
                 <Button onClick={generate} disabled={busy}>
                     {busy ? <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden /> : <Plus size={18} aria-hidden />}

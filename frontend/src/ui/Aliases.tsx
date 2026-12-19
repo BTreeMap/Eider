@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Archive, ArchiveRestore, Mail, RefreshCw } from "lucide-react";
+import { isOn } from "../local.ts";
 import { ddg } from "../relay.ts";
+import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
 import { isArchived, matches, statusText, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { day } from "./format.ts";
@@ -66,6 +68,9 @@ function AliasList({ vault, snap, aliases }: { vault: Vault; snap: Snapshot; ali
 function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Alias; account: Account | undefined; many: boolean }) {
     const { busy, error, run } = useAction();
     const [writing, setWriting] = useState(false);
+    const [badSite, setBadSite] = useState(false);
+    const siteNote = useId();
+    const strict = isOn("sites");
     const save = (set: Partial<Pick<Alias, "label" | "notes" | "archived">>) => run(() => vault.save({ alias: a.address, set }));
     // An alias archived with its account comes back with the account, so it has no toggle of its own.
     const withAccount = account?.archived ?? false;
@@ -89,9 +94,31 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
                     aria-label={`Site of ${a.address}`}
                     placeholder="Site"
                     defaultValue={a.label}
-                    onBlur={(e) => e.target.value !== a.label && save({ label: e.target.value.trim() })}
+                    aria-invalid={badSite || undefined}
+                    aria-describedby={badSite ? siteNote : undefined}
+                    onChange={() => setBadSite(false)}
+                    onKeyDown={(e) => {
+                        if (e.key !== "Escape") return;
+                        e.currentTarget.value = a.label;
+                        e.currentTarget.blur();
+                    }}
+                    // Only an edit made here is checked; a site synced from elsewhere shows as it is.
+                    onBlur={(e) => {
+                        if (e.target.value === a.label) return setBadSite(false);
+                        const site = strict ? webAddress(e.target.value) : e.target.value.trim();
+                        if (site === null) return setBadSite(true);
+                        e.target.value = site;
+                        if (site !== a.label) save({ label: site });
+                    }}
+                    autoCapitalize={strict ? "none" : undefined}
+                    spellCheck={strict ? false : undefined}
                     className={`truncate ${INLINE}`}
                 />
+                {badSite && (
+                    <p id={siteNote} className="text-danger">
+                        {NOT_WEB_ADDRESS}
+                    </p>
+                )}
                 <textarea
                     aria-label={`Notes on ${a.address}`}
                     placeholder="Notes"

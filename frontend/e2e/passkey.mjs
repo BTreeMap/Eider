@@ -44,6 +44,11 @@ await page.getByLabel("Access token").fill("tok-123");
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
 await page.getByLabel("Site", { exact: true }).waitFor();
 await synced();
+// Chrome's URL parser accepts "my bank" as a host; the site check must still refuse it.
+await page.getByLabel("Site", { exact: true }).fill("my bank");
+await page.locator("main").getByRole("button", { name: "New alias" }).click();
+await page.getByText("Use a web address, like github.com.").waitFor();
+await page.getByLabel("Site", { exact: true }).fill("");
 await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("account saved and synced");

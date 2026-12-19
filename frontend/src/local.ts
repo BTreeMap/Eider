@@ -23,7 +23,8 @@ export function forget(key: string): void {
     }
 }
 
-// On unless turned off: "stay" keeps the vault unlocked across reloads, "prompt" opens the passkey prompt on load.
-export type Switch = "stay" | "prompt";
+// On unless turned off: "stay" keeps the vault unlocked across reloads, "prompt" opens the passkey prompt on
+// load, "sites" limits Site to web addresses when edited here.
+export type Switch = "stay" | "prompt" | "sites";
 export const isOn = (s: Switch) => recall(s) !== "off";
 export const setOn = (s: Switch, on: boolean) => remember(s, on ? "on" : "off");

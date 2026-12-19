@@ -89,7 +89,8 @@ Controls:
 Behavior:
 - One active Duck account: no picker, alias rows omit account. Picker default: Settings pin, else this device's last pick, else account of newest alias.
 - Archive hides, nothing more: no DuckDuckGo call, archived aliases still forward. Alias archived alone (own icon) or with its account (`isArchived`; then no own toggle, row says "account archived"). Archived items below list behind `Disclosure` ("N archived"), open at start only when nothing else to show. Search covers them. All accounts archived: New alias says so, links to accounts.
-- Opinionated behavior = per-device preference with control in Settings "This device"; never synced, never vault data. `local.ts` keys: `stay`, `prompt` (on unless "off"); `returning` (prompt on load, not after Lock; dismissed prompt leaves button, no error); `account.<userId>` (last pick); `pin.<userId>` (fixed default; picks then not remembered).
+- Opinionated behavior = per-device preference with control in Settings "This device"; never synced, never vault data. `local.ts` keys: `stay`, `prompt`, `sites` (on unless "off"); `returning` (prompt on load, not after Lock; dismissed prompt leaves button, no error); `account.<userId>` (last pick); `pin.<userId>` (fixed default; picks then not remembered).
+- Site check (switch `sites`, default on): Site must be what browser accepts as host of `https://<site>/` (`webAddress`). Pasted link keeps host; stored as typed, lowercased, never parser's rewrite (no punycode). Only edits made on this device checked, on blur or New alias, never while typing; synced values shown as is. Empty allowed. Off = free text, no cleanup.
 - Write from alias: DuckDuckGo relay address `recipient_at_domain_alias@duck.com` (`replyAddress`) via `mailto()`. Mail must leave from account's forwarding inbox; say so.
 
 ## Commands
