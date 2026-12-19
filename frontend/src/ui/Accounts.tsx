@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { ddg } from "../relay.ts";
-import { signedIn, username, type Account, type Username } from "../lib/vault.ts";
+import { signIn, username, type Account, type Username } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
+import { count } from "./format.ts";
 import { Button, Card, Field, Notice } from "./kit.tsx";
+import { INLINE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
 type Step = { kind: "closed" } | { kind: "username" } | { kind: "otp"; username: Username } | { kind: "token" };
@@ -17,7 +19,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
     const name = username(input);
 
     // A known username keeps its label and archive flag and gets the new credentials.
-    const store = (fresh: Pick<Account, "username" | "token" | "email">) => vault.save(signedIn(snap.accounts.get(fresh.username), fresh));
+    const store = (fresh: Pick<Account, "username" | "token" | "email">) => vault.save(signIn(snap.accounts.has(fresh.username), fresh));
 
     const reset = () => {
         setStep({ kind: "closed" });
@@ -30,7 +32,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
     };
 
     return (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
             {[...snap.accounts.values()].map((a) => (
                 <AccountRow
                     key={a.username}
@@ -41,7 +43,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
             ))}
             {step.kind === "closed" && <Button onClick={() => setStep({ kind: "username" })}>Sign in to a Duck account</Button>}
             {step.kind !== "closed" && (
-                <Card className="grid gap-4">
+                <Card className="grid grid-cols-1 gap-4">
                     <h2 className="text-lg font-medium tracking-tight">Sign in to a Duck account</h2>
                     {(step.kind === "username" || step.kind === "token") && (
                         <Field label="Duck address" placeholder="you@duck.com" value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" />
@@ -49,7 +51,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
                     {step.kind === "otp" && (
                         <Field
                             label="One-time passphrase"
-                            hint={`DuckDuckGo emailed it to the inbox behind ${step.username}@duck.com.`}
+                            hint={`DuckDuckGo sent it to the inbox ${step.username}@duck.com forwards to.`}
                             value={secret}
                             onChange={(e) => setSecret(e.target.value)}
                             autoComplete="one-time-code"
@@ -99,25 +101,25 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
 function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Account; aliases: number }) {
     const { busy, error, run } = useAction();
     return (
-        <Card className="grid gap-2">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-mono">{a.username}@duck.com</span>
-                <span className="text-sm text-muted">
-                    {aliases} aliases{a.archived ? " · archived" : ""}
-                </span>
+        <Card className={`grid grid-cols-1 gap-1 p-4 ${a.archived ? "opacity-60" : ""}`}>
+            <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate px-1 font-mono text-sm">{a.username}@duck.com</span>
+                <span className="shrink-0 whitespace-nowrap text-sm text-muted">{count(aliases, "alias", "aliases")}</span>
             </div>
-            {a.email && <span className="text-sm text-muted">Forwards to {a.email}</span>}
-            <input
-                aria-label={`Label for ${a.username}`}
-                placeholder="Label"
-                defaultValue={a.label}
-                onBlur={(e) => e.target.value !== a.label && run(() => vault.save({ ...a, label: e.target.value.trim() }))}
-                className="rounded-md bg-transparent px-1 text-sm outline-none focus:bg-white/5"
-            />
+            <div className="flex items-center gap-2">
+                <input
+                    aria-label={`Name of ${a.username}@duck.com`}
+                    placeholder="Name"
+                    defaultValue={a.label}
+                    onBlur={(e) => e.target.value !== a.label && run(() => vault.save({ account: a.username, set: { label: e.target.value.trim() } }))}
+                    className={`flex-1 ${INLINE}`}
+                />
+                <Button tone="quiet" disabled={busy} className="min-h-9 shrink-0 px-3" onClick={() => run(() => vault.save({ account: a.username, set: { archived: !a.archived } }))}>
+                    {a.archived ? "Unarchive" : "Archive"}
+                </Button>
+            </div>
+            {a.email && <span className="truncate px-1 text-sm text-muted">Forwards to {a.email}</span>}
             {error && <Notice>{error}</Notice>}
-            <Button tone="quiet" disabled={busy} onClick={() => run(() => vault.save({ ...a, archived: !a.archived }))}>
-                {a.archived ? "Unarchive" : "Archive"}
-            </Button>
         </Card>
     );
 }

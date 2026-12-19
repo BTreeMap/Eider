@@ -10,7 +10,7 @@ The ProVerif and TLA+ models are written by hand. Each was reviewed against the 
 
 `proverif/vault.pv` treats the server as the attacker. It holds every passkey public key, wrapped key and stored row, chooses every challenge, and can send the browser any wrapped key it likes at unlock. An item has two parts. The relay part (a Duck access token, an alias address, a status flag) passes through the server whenever the relay is used, and its value comes from the server's relay answers. The private part (label, notes, archive flag, creation time) never leaves the browser.
 
-ProVerif proves that the vault key (DEK) and every private part stay secret, and that every item the browser accepts is one it sealed. A user with two passkeys from different providers is modeled; giving the attacker one provider's PRF secret breaks all four properties, as expected, since every passkey unwraps the same DEK.
+ProVerif proves that the vault key (DEK) and every private part stay secret, and that every item the browser accepts is one it sealed. The browser also counts a row only where its IV first appears, so a row posted twice, whether by two tabs or by a server replaying it, changes nothing the second time. A user with two passkeys from different providers is modeled; giving the attacker one provider's PRF secret breaks all four properties, as expected, since every passkey unwraps the same DEK.
 
 The relay part is neither secret from the server nor trustworthy if the server is malicious. A malicious server can, for example, answer a Duck sign-in with its own access token, so that aliases generated afterwards forward mail to it.
 
@@ -45,7 +45,7 @@ Only tokens and passphrases are sealed. Duck usernames, alias addresses and stat
 
 The model found a bug in an earlier client, which saved a page's rows and its cursor in separate transactions. A reload between the two could duplicate a page; if a row also committed behind the cursor, the duplicate and the missing row cancelled out in the row count, and sync reported success with a wrong vault. A second failure came from two tabs appending the same page. The client now writes rows and cursor in one transaction that commits only if no other tab has written since. `SyncNonAtomic.cfg` and `SyncNoCas.cfg` reproduce the two failures.
 
-The model treats the writer of server rows as abstract. It does not cover how the browser posts its own edits, and it assumes seq values are never reused and the cursor key never changes.
+The server may also reject a tab's cursor at any fetch, as it does after `EIDER_SERVER_SECRET` changes; the tab then resets once, like after a count mismatch. The model treats the writer of server rows as abstract. It does not cover how the browser posts its own edits, and it assumes seq values are never reused.
 
 `frontend/src/lib/sync.test.ts` and `frontend/src/idb.test.ts` replay the model's scenarios against the real client, over an in-memory replica and over IndexedDB, with seeded random schedules of two tabs, reloads and late commits.
 
@@ -73,11 +73,10 @@ The proofs hold only as far as these assumptions do.
 
 ## Not covered
 
-- A malicious server can feed wrong values into the relay part of new items, withhold rows, or serve an old row again and so roll an alias or account back to a version it once stored. It cannot read private parts or forge items.
+- A malicious server can feed wrong values into the relay part of new items, and it can withhold rows or reorder them, rolling any field of an alias or account back to a value it once stored. It cannot read private parts or forge items.
 - A compromised server can serve altered JavaScript, which defeats every property above.
 - Replay within a token's lifetime, and stolen session cookies, as described under sessions.
-- How the browser posts its own edits. Two tabs can post the same pending edit, and a late duplicate can land after a newer edit and revert it.
-- A database restore that reuses seq values, or a change of `EIDER_SERVER_SECRET`, which invalidates the cursors stored in browsers.
+- A database restore that reuses seq values; the README's restore step prevents it.
 - Timing and other side channels.
 
 ## Running

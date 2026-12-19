@@ -27,8 +27,8 @@ enum Command {
     Serve,
     /// Print an invite token that allows one or more registrations.
     Invite {
-        /// Hours until the invite expires.
-        #[arg(long, default_value_t = 24)]
+        /// Hours until the invite expires, at most a year.
+        #[arg(long, default_value_t = 24, value_parser = clap::value_parser!(u64).range(1..=8760))]
         hours: u64,
     },
 }

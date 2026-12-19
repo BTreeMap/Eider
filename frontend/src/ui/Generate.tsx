@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Sparkles } from "lucide-react";
+import { Plus } from "lucide-react";
 import { ddg } from "../relay.ts";
 import { address, type Username } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
-import { Address, Button, Card, CopyButton, Field, Notice, INPUT } from "./kit.tsx";
+import { Address, Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
+import { INPUT } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
 export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Snapshot; onAddAccount: () => void }) {
@@ -16,9 +17,9 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
 
     if (!account) {
         return (
-            <Card className="grid gap-3">
+            <Card className="grid grid-cols-1 gap-3">
                 <h2 className="text-lg font-medium tracking-tight">No Duck account yet</h2>
-                <p className="text-sm text-muted">Eider generates private addresses through your DuckDuckGo Email Protection accounts.</p>
+                <p className="text-sm text-muted">Eider creates aliases through your Duck accounts.</p>
                 <Button onClick={onAddAccount}>Sign in to a Duck account</Button>
             </Card>
         );
@@ -29,25 +30,17 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
             const raw = await ddg.generate(account.token);
             const fresh = address(raw);
             if (!fresh) throw new Error(`DuckDuckGo returned an unexpected address: ${raw}`);
-            await vault.save({
-                type: "alias",
-                address: fresh,
-                account: account.username,
-                created: Date.now(),
-                label: label.trim(),
-                notes: "",
-                active: true,
-            });
+            await vault.save({ alias: fresh, set: { account: account.username, created: Date.now(), label: label.trim(), active: true } });
             setMade(fresh);
             setLabel("");
         });
 
     return (
-        <div className="grid gap-4">
-            <Card className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
+            <Card className="grid grid-cols-1 gap-4">
                 {accounts.length > 1 && (
-                    <label className="grid gap-1.5">
-                        <span className="text-sm font-medium">Account</span>
+                    <label className="grid grid-cols-1 gap-1.5">
+                        <span className="text-sm font-medium">Duck account</span>
                         <select
                             className={INPUT}
                             value={account.username}
@@ -61,11 +54,11 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
                         </select>
                     </label>
                 )}
-                <Field label="Where will you use it?" placeholder="e.g. github.com" value={label} onChange={(e) => setLabel(e.target.value)} />
+                <Field label="Used for" placeholder="e.g. github.com" value={label} onChange={(e) => setLabel(e.target.value)} />
                 {error && <Notice>{error}</Notice>}
                 <Button onClick={generate} disabled={busy}>
-                    <Sparkles size={18} aria-hidden />
-                    {busy ? "Generating…" : "Generate private address"}
+                    <Plus size={18} aria-hidden />
+                    {busy ? "Creating…" : "New alias"}
                 </Button>
                 {made && <Address value={made} fresh />}
             </Card>
@@ -74,8 +67,8 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
                     <h2 className="mb-2 text-sm font-medium text-muted">Recent</h2>
                     <ul className="divide-y divide-line">
                         {snap.aliases.slice(0, 5).map((a) => (
-                            <li key={a.address} className="flex items-center justify-between gap-2 py-2">
-                                <span className="min-w-0">
+                            <li key={a.address} className="flex items-center gap-2 py-1.5">
+                                <span className="min-w-0 flex-1">
                                     <span className="block truncate font-mono text-sm">{a.address}</span>
                                     {a.label && <span className="block truncate text-sm text-muted">{a.label}</span>}
                                 </span>

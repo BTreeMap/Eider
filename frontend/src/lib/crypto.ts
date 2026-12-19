@@ -1,7 +1,7 @@
 const subtle = globalThis.crypto.subtle;
 const te = new TextEncoder();
 const td = new TextDecoder();
-const PAD = 512;
+const PAD = 256;
 const IV_LEN = 12;
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -37,7 +37,7 @@ export function unwrapDek(wrapped: Bytes, kek: CryptoKey, extractable = false): 
     return subtle.unwrapKey("raw", wrapped, kek, "AES-KW", "AES-GCM", extractable, ["encrypt", "decrypt"]);
 }
 
-// Pad to a bucket so the server cannot tell accounts from aliases by size.
+// Pad to a 256-byte bucket: every common row (creation, edit, status, sign-in) looks the same size.
 export async function sealItem(dek: CryptoKey, aad: string, json: string): Promise<Bytes> {
     const raw = te.encode(json);
     const padded = new Uint8Array(Math.ceil((raw.length + 1) / PAD) * PAD).fill(0x20);

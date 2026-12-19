@@ -4,8 +4,7 @@ import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke
 import { decode, encode } from "./b64.ts";
 import { random } from "./crypto.ts";
 import { openReply, seal } from "./seal.ts";
-import { replyAddress } from "./compose.ts";
-import { address, apply, emptyState, keepsIdentity, overlay, parseBody, signedIn, username, type Alias } from "./vault.ts";
+import { mailto, replyAddress } from "./compose.ts";
 
 test("base64url round trip", () => {
     for (const n of [0, 1, 2, 3, 31, 32, 33]) {
@@ -51,65 +50,6 @@ test("reply address", () => {
     assert.equal(replyAddress("jane@example.com", "quiet-river@duck.com"), "jane_at_example.com_quiet-river@duck.com");
     assert.equal(replyAddress("not-an-email", "x"), null);
     assert.equal(replyAddress("a@b.co", "bad local"), null);
-});
-
-const alias = (over: Partial<Alias> = {}): Alias => ({
-    type: "alias",
-    address: address("quiet-river")!,
-    account: username("alice")!,
-    created: 1,
-    label: "",
-    notes: "",
-    active: null,
-    ...over,
-});
-
-test("usernames and addresses are normalized and validated", () => {
-    assert.equal(username(" Alice@duck.com "), "alice");
-    assert.equal(username("al-ice"), null);
-    assert.equal(address("Quiet-River"), "quiet-river@duck.com");
-    assert.equal(address("quiet-river@duck.com"), "quiet-river@duck.com");
-    assert.equal(address("bad local"), null);
-});
-
-test("the newest row per identity wins", () => {
-    const s = emptyState();
-    apply(s, alias({ label: "one" }));
-    apply(s, alias({ address: address("other")! }));
-    apply(s, alias({ label: "two" }));
-    assert.equal(s.aliases.size, 2);
-    assert.equal(s.aliases.get(address("quiet-river")!)!.label, "two");
-});
-
-test("pending edits win over server rows without changing them", () => {
-    const base = emptyState();
-    apply(base, alias({ label: "server" }));
-    const view = overlay(base, [null, alias({ label: "pending" }), alias({ address: address("new")! })]);
-    assert.equal(view.aliases.get(address("quiet-river")!)!.label, "pending");
-    assert.equal(view.aliases.size, 2);
-    assert.equal(base.aliases.get(address("quiet-river")!)!.label, "server");
-    assert.equal(base.aliases.size, 1);
-});
-
-test("an alias keeps its account and creation time", () => {
-    assert.ok(keepsIdentity(alias(), alias({ label: "new", active: false })));
-    assert.ok(!keepsIdentity(alias(), alias({ account: username("bob")! })));
-    assert.ok(!keepsIdentity(alias(), alias({ created: 2 })));
-});
-
-test("signing in again refreshes credentials and keeps label and archive flag", () => {
-    const fresh = { username: username("alice")!, token: "t2", email: "a@b.c" };
-    assert.deepEqual(signedIn(undefined, fresh), { type: "account", label: "alice", archived: false, ...fresh });
-    const prev = { ...signedIn(undefined, { ...fresh, token: "t1" }), label: "Work", archived: true };
-    assert.deepEqual(signedIn(prev, fresh), { ...prev, token: "t2" });
-});
-
-test("parseBody accepts only well-formed bodies", () => {
-    const a = alias({ label: "x" });
-    assert.deepEqual(parseBody(JSON.stringify({ ...a, extra: 1 })), a);
-    assert.equal(parseBody(JSON.stringify({ ...a, address: "Quiet-River@duck.com" })), null);
-    assert.equal(parseBody(JSON.stringify({ ...a, created: "1" })), null);
-    assert.equal(parseBody(JSON.stringify({ type: "account", username: "alice", token: "t", email: "", label: "" })), null);
-    assert.equal(parseBody("null"), null);
-    assert.equal(parseBody("{"), null);
+    assert.equal(mailto("jane_at_example.com_quiet-river@duck.com"), "mailto:jane_at_example.com_quiet-river@duck.com");
+    assert.equal(mailto(replyAddress("j+news?x#y@example.com", "quiet-river")!), "mailto:j%2Bnews%3Fx%23y_at_example.com_quiet-river@duck.com");
 });

@@ -19,7 +19,8 @@
    Proved: the DEK and every private part stay secret, and every item the
    browser accepts is one it sealed. Not covered: a malicious server can feed
    wrong relay values into new items (its own Duck token at sign-in), and it
-   can withhold rows or serve old ones again, rolling an identity back.
+   can withhold or reorder rows, rolling an identity back. (A row served twice
+   counts once, at its first IV, so plain replay does not.)
 
    leak_provider = true hands the attacker the second provider's PRF secret:
    the vault is then expected to fall, since every passkey opens the same DEK. *)

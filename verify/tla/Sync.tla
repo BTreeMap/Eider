@@ -16,9 +16,13 @@
    sync with the view kept; the next sync continues from it. A tab can crash or
    reload at any step; the replica persists, the view does not.
 
+   The server may reject a tab's cursor at any fetch (its secret changed); the
+   tab then resets once, as on a count mismatch. Allowing it at every fetch
+   covers whenever a secret change happens.
+
    Not modeled: who writes the server rows (Insert is any writer, so the
-   outbox is outside this model), and changes the code assumes never happen:
-   a database restore that reuses seq values, or a new cursor key.
+   outbox is outside this model), and a database restore that reuses seq
+   values, which the code assumes never happens.
 
    Atomic = TRUE: rows and cursor are saved in one transaction.
    Cas = TRUE: that transaction commits only if no other tab wrote the replica
@@ -136,6 +140,15 @@ Abort(t) ==
     /\ staged' = [staged EXCEPT ![t] = NoPage] /\ resets' = [resets EXCEPT ![t] = 0]
     /\ UNCHANGED server /\ UNCHANGED <<rows, cursor, view, vcursor, stale, claim>>
 
+Rejected(t) ==
+    /\ pc[t] = "fetch"
+    /\ IF resets[t] = 0
+         THEN /\ rows' = <<>> /\ cursor' = 0
+              /\ view' = [view EXCEPT ![t] = <<>>] /\ vcursor' = [vcursor EXCEPT ![t] = 0]
+              /\ Wrote(t) /\ resets' = [resets EXCEPT ![t] = 1] /\ Goto(t, "fetch")
+         ELSE /\ Goto(t, "failed") /\ UNCHANGED <<rows, cursor, view, vcursor, stale, resets>>
+    /\ UNCHANGED server /\ UNCHANGED <<staged, claim>>
+
 \* Reload: the tab's memory is lost, the replica persists.
 Crash(t) ==
     /\ pc[t] # "load"
@@ -146,7 +159,7 @@ Crash(t) ==
 Next ==
     \/ Insert \/ \E s \in pending : Commit(s)
     \/ \E t \in Tabs : Load(t) \/ Fetch(t) \/ SavePage(t) \/ SaveCursor(t)
-                       \/ Check(t) \/ Again(t) \/ Abort(t) \/ Crash(t)
+                       \/ Check(t) \/ Again(t) \/ Abort(t) \/ Rejected(t) \/ Crash(t)
 
 Spec == Init /\ [][Next]_vars
 

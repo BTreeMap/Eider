@@ -7,3 +7,9 @@ export function replyAddress(recipient: string, alias: string): string | null {
     if (!EMAIL.test(to) || !/^[a-z0-9-]+$/.test(local)) return null;
     return `${to.replace("@", "_at_")}_${local}@duck.com`;
 }
+
+// RFC 6068: percent-encode the local part, which may hold "+", "?" or "#".
+export function mailto(address: string): string {
+    const at = address.lastIndexOf("@");
+    return `mailto:${encodeURIComponent(address.slice(0, at))}@${address.slice(at + 1)}`;
+}
