@@ -382,6 +382,15 @@ async fn relay_round_trip() {
             "POST",
             "/api/v1/ddg/loginlink",
             c,
+            Some(json!({"username": "joe_fang"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "usernames may hold underscores");
+    let (s, _) = h
+        .call(
+            "POST",
+            "/api/v1/ddg/loginlink",
+            c,
             Some(json!({"username": "a&b=c"})),
         )
         .await;

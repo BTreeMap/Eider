@@ -5,7 +5,8 @@ export type Username = string & { readonly [brand]: "Username" };
 export type Address = string & { readonly [brand]: "Address" };
 
 const LOCAL = /^[a-z0-9-]{1,64}$/;
-const USERNAME = /^[a-z0-9]{1,64}$/;
+// A Duck username may hold "_", the rule in DuckDuckGo's browser extension; a generated alias holds "-".
+const USERNAME = /^[a-z0-9_]{1,64}$/;
 
 const localPart = (raw: string) => raw.trim().toLowerCase().replace(/@duck\.com$/, "");
 

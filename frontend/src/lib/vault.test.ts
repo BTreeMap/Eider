@@ -14,6 +14,8 @@ const fold = (...rows: Patch[]) => {
 test("usernames and addresses are normalized and validated", () => {
     assert.equal(username(" Alice@duck.com "), "alice");
     assert.equal(username("al-ice"), null);
+    assert.equal(username("joe_fang"), "joe_fang", "DuckDuckGo's extension accepts underscores in usernames");
+    assert.equal(address("joe_fang"), null, "generated aliases never hold one");
     assert.equal(address("Quiet-River"), "quiet-river@duck.com");
     assert.equal(address("quiet-river@duck.com"), "quiet-river@duck.com");
     assert.equal(address("bad local"), null);

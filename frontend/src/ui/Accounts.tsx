@@ -58,7 +58,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
                             value={input}
                             // A pasted full address keeps only the part before the suffix.
                             onChange={(e) => setInput(e.target.value.trim().replace(/@duck\.com$/i, ""))}
-                            error={input && !name ? "Use letters and numbers only." : undefined}
+                            error={input && !name ? "Use letters, numbers and underscores only." : undefined}
                             autoFocus={step.kind === "username"}
                             autoComplete="off"
                             autoCapitalize="none"

@@ -51,7 +51,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 ## 4. Authority lives in types
 
 - `UserId` built only in `auth`; vault queries take `UserId`. `Asserted` built only by `verify_login`/`verify_registration`; cookie only via `issue_session(&Asserted)`. No new constructors outside `auth`; test-only ones behind `integration` feature.
-- Invalid states unrepresentable. `Address`, `Username` branded, built only via `address()`, `username()`.
+- Invalid states unrepresentable. `Address`, `Username` branded, built only via `address()`, `username()`. Username = `[a-z0-9_]` (rule in DuckDuckGo's extension), alias local part = `[a-z0-9-]`; server checks same (`duck_local`).
 
 ## 5. Claims that matter are machine-checked
 
