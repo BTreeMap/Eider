@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
-import { ChevronDown, Plus } from "lucide-react";
+import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
+import { recall, remember } from "../local.ts";
 import { ddg } from "../relay.ts";
-import { address, type Username } from "../lib/vault.ts";
+import { address } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Address, Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
 import { INPUT, MONO, ROW, ROW_ICON, TITLE } from "./style.ts";
@@ -9,12 +10,14 @@ import { useAction } from "./useAction.ts";
 
 export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Snapshot; onAddAccount: () => void }) {
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
-    const [picked, setPicked] = useState<Username | null>(null);
+    // Each device remembers its own pick: a phone and a laptop can default to different accounts.
+    const memory = `account.${vault.keys.userId}`;
+    const [picked, setPicked] = useState(() => recall(memory));
     const [label, setLabel] = useState("");
     const [made, setMade] = useState<string | null>(null);
     const { busy, error, run } = useAction();
     const pick = useId();
-    // Until one is picked, default to the account behind the newest alias.
+    // Until this device picks one, default to the account behind the newest alias.
     const recent = snap.aliases.find((x) => accounts.some((a) => a.username === x.account))?.account;
     const account = accounts.find((a) => a.username === (picked ?? recent)) ?? accounts[0];
 
@@ -46,7 +49,10 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
                             Duck account
                         </label>
                         <div className="relative grid grid-cols-1">
-                            <select id={pick} className={`appearance-none pr-10 ${INPUT}`} value={account.username} onChange={(e) => setPicked(e.target.value as Username)}>
+                            <select id={pick} className={`appearance-none pr-10 ${INPUT}`} value={account.username} onChange={(e) => {
+                                    setPicked(e.target.value);
+                                    remember(memory, e.target.value);
+                                }}>
                                 {accounts.map((a) => (
                                     <option key={a.username} value={a.username}>
                                         {a.username}@duck.com
@@ -60,8 +66,8 @@ export function Generate({ vault, snap, onAddAccount }: { vault: Vault; snap: Sn
                 <Field label="Site" placeholder="e.g. github.com" value={label} onChange={(e) => setLabel(e.target.value)} />
                 {error && <Notice>{error}</Notice>}
                 <Button onClick={generate} disabled={busy}>
-                    <Plus size={18} aria-hidden />
-                    {busy ? "Creating…" : "New alias"}
+                    {busy ? <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden /> : <Plus size={18} aria-hidden />}
+                    New alias
                 </Button>
                 {made && <Address value={made} fresh />}
             </Card>

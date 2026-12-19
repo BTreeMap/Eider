@@ -1,14 +1,14 @@
 import { useState, useSyncExternalStore } from "react";
-import { AtSign, Plus, Settings as Cog, UserRound } from "lucide-react";
+import { AtSign, LoaderCircle, Plus, RefreshCw, Settings as Cog, UserRound } from "lucide-react";
 import { explain } from "./api.ts";
+import { recall, remember } from "./local.ts";
 import * as session from "./session.ts";
 import { Vault, type Keys } from "./vault.ts";
 import { Accounts } from "./ui/Accounts.tsx";
 import { Aliases } from "./ui/Aliases.tsx";
 import { Generate } from "./ui/Generate.tsx";
-import { count } from "./ui/format.ts";
 import { Notice } from "./ui/kit.tsx";
-import { TITLE } from "./ui/style.ts";
+import { FOCUS, TITLE } from "./ui/style.ts";
 import { Settings } from "./ui/Settings.tsx";
 import { SignIn } from "./ui/SignIn.tsx";
 
@@ -25,10 +25,13 @@ type Tab = (typeof TABS)[number]["id"];
 export function App() {
     const [vault, setVault] = useState<Vault | null>(null);
     const [error, setError] = useState<string | null>(null);
+    // A device that has unlocked before opens the passkey prompt on load, but not right after Lock.
+    const [auto, setAuto] = useState(() => recall("returning") === "1");
 
     const unlock = async (keys: Keys) => {
         try {
             setVault(await Vault.open(keys));
+            remember("returning", "1");
         } catch (e) {
             setError(explain(e));
         }
@@ -36,9 +39,10 @@ export function App() {
 
     return (
         <div className="mx-auto grid min-h-dvh grid-cols-1 max-w-2xl content-start gap-4 px-4 pt-6 pb-24">
-            <header className="flex items-center gap-2">
+            <header className="flex min-h-9 items-center gap-2">
                 <img src="/favicon.svg" alt="" width={28} height={28} />
                 <h1 className={TITLE}>Eider</h1>
+                {vault && <SyncStatus vault={vault} />}
             </header>
             {error && <Notice>{error}</Notice>}
             {vault ? (
@@ -47,13 +51,34 @@ export function App() {
                     onLock={() => {
                         vault.lock();
                         setVault(null);
+                        setAuto(false);
                         void session.signOut();
                     }}
                 />
             ) : (
-                <SignIn onUnlock={unlock} />
+                <SignIn onUnlock={unlock} auto={auto} />
             )}
         </div>
+    );
+}
+
+// Saves show on screen at once and sync in the background. A save still waiting after 1.5 s shows
+// "Saving" (the delay is a CSS animation, so quick saves never flash); a failed one offers a retry.
+function SyncStatus({ vault }: { vault: Vault }) {
+    const { pending, error } = useSyncExternalStore(vault.subscribe, vault.getSnapshot);
+    if (!pending) return null;
+    if (error)
+        return (
+            <button onClick={() => void vault.flush()} className={`ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 -mr-3 text-pending transition-colors hover:bg-white/5 ${FOCUS}`}>
+                <RefreshCw size={14} aria-hidden />
+                Not saved
+            </button>
+        );
+    return (
+        <span aria-hidden className="ml-auto inline-flex animate-appear items-center gap-1.5 text-muted">
+            <LoaderCircle size={14} className="motion-safe:animate-spin" />
+            Saving
+        </span>
     );
 }
 
@@ -69,7 +94,6 @@ function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }) {
     return (
         <>
             {snap.error && <Notice>{snap.error}</Notice>}
-            {snap.pending > 0 && <Notice tone="pending">{count(snap.pending, "change", "changes")} waiting to sync.</Notice>}
             <main>
                 {tab === "generate" && <Generate vault={vault} snap={snap} onAddAccount={() => { go("accounts"); setAdding(true); }} />}
                 {tab === "aliases" && <Aliases vault={vault} snap={snap} />}

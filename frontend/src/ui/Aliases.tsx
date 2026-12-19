@@ -108,7 +108,7 @@ function Status({ active, busy, onCheck }: { active: boolean | null; busy: boole
             aria-label={`${status}. Check again`}
             className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${TONE[String(active) as keyof typeof TONE]}`}
         >
-            <RefreshCw size={12} className={busy ? "animate-spin" : ""} aria-hidden />
+            <RefreshCw size={12} className={busy ? "motion-safe:animate-spin" : ""} aria-hidden />
             {status}
         </button>
     );

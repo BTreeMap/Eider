@@ -66,7 +66,9 @@ Cargo embeds `frontend/dist` as built. Run `npm run build` first, else server se
 - Bottom nav icons only, `aria-label` for screen readers. Icon needs caption: wrong icon.
 - Tags, labels, buttons one line: `whitespace-nowrap`, or `truncate` plus `title`. Single-column grids use `grid-cols-1`, else long text cannot truncate. Address shown as address plus copy icon. Card rows one control tall (`ROW`). Row-ending control pulled to card text edge (`ROW_ACTION` text, `ROW_ICON` icon). Icon only when unambiguous, else short quiet text.
 - Forms: `Field` label tied by `htmlFor`; suffix and hint via `aria-describedby`, never inside `<label>`. Primary action full width; quiet secondary actions centered below. Duck address field: user types username, `@duck.com` fixed suffix.
-- One active Duck account: no account picker, alias rows omit account. Picker lists addresses, defaults to account of newest alias.
+- One active Duck account: no account picker, alias rows omit account. Picker lists addresses; default = this device's last pick, else account of newest alias.
+- Transient state never moves the page. Save status lives in header: hidden until a save takes over 1.5 s (`animate-appear`, CSS delay, no timers), failed save = amber "Not saved", tap retries. Busy button swaps its icon for a spinner, label stays. Spinners `motion-safe`.
+- Per-device preferences in `localStorage` via `local.ts` (`recall`/`remember`), never vault data: `returning` (passkey prompt opens on page load, not after Lock; dismissed or blocked prompt leaves the button, no error), `account.<userId>` (picked account).
 - Write from alias: DuckDuckGo relay address `recipient_at_domain_alias@duck.com` (`replyAddress`), opened via `mailto()`. Mail must leave from Duck account's forwarding inbox; say so.
 - Human docs (README): plain prose for humans, humanize rules. Agent docs (this file): caveman.
 

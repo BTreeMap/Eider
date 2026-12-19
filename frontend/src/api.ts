@@ -12,10 +12,13 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+    // A failed fetch (offline, blocked, or an expired proxy sign-in) has no response; each browser words it differently.
     const res = await fetch(`/api/v1${path}`, {
         method,
         headers: body === undefined ? undefined : { "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
+    }).catch(() => {
+        throw new ApiError(0, "offline");
     });
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
@@ -30,6 +33,7 @@ export function explain(e: unknown): string {
             return e.upstream ? `DuckDuckGo returned an error (${e.upstream}).` : "Can't reach DuckDuckGo.";
         }
         const known: Record<string, string> = {
+            offline: "Can't reach the server.",
             unauthorized: "The vault locked. Unlock it again.",
             rate_limited: "Too many requests. Wait a minute and try again.",
             ceremony: "The passkey prompt took too long. Try again.",
