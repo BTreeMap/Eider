@@ -16,7 +16,7 @@ use webauthn_rs::prelude::{
 
 use super::{ApiError, FreshSession, Session, fresh_user};
 use crate::app::App;
-use crate::auth::{self, Asserted, session_cookie};
+use crate::auth::{self, Asserted, Enroll, session_cookie};
 use crate::db::credentials;
 
 const MAX_WRAPPED_LEN: usize = 512;
@@ -39,9 +39,12 @@ pub async fn register_start(
     headers: HeaderMap,
     Json(req): Json<RegisterStart>,
 ) -> Result<Json<RegisterOptions>, ApiError> {
-    let user = match req.invite {
-        Some(invite) => auth::new_user(&app.keys.invite, &invite).ok_or(ApiError::Unauthorized)?,
-        None => fresh_user(&app, &headers).await?,
+    let (user, enroll) = match req.invite {
+        Some(invite) => (
+            auth::new_user(&app.keys.invite, &invite).ok_or(ApiError::Unauthorized)?,
+            Enroll::NewUser,
+        ),
+        None => (fresh_user(&app, &headers).await?, Enroll::AddPasskey),
     };
     let exclude: Vec<CredentialID> = credentials::active_passkeys(&app.db, user)
         .await?
@@ -53,7 +56,7 @@ pub async fn register_start(
         .webauthn
         .start_passkey_registration(user.uuid(), &name, "Eider", Some(exclude))
         .map_err(|e| ApiError::Internal(e.into()))?;
-    let ceremony = auth::start_registration(&app.keys.ceremony, user, state);
+    let ceremony = auth::start_registration(&app.keys.ceremony, user, state, enroll);
     Ok(Json(RegisterOptions { options, ceremony }))
 }
 
@@ -75,7 +78,7 @@ pub async fn register_finish(
     State(app): State<Arc<App>>,
     Json(req): Json<RegisterFinish>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let (user, state) = auth::registration_state(&app.keys.ceremony, &req.ceremony)
+    let (user, state, enroll) = auth::registration_state(&app.keys.ceremony, &req.ceremony)
         .ok_or(ApiError::BadRequest("ceremony"))?;
     let label = label(&req.label)?;
     if req.wrapped_dek.is_empty() || req.wrapped_dek.len() > MAX_WRAPPED_LEN {
@@ -84,16 +87,20 @@ pub async fn register_finish(
     let (asserted, passkey) =
         auth::verify_registration(&app.webauthn, user, &state, &req.credential)
             .ok_or(ApiError::BadRequest("passkey"))?;
-    credentials::insert(
+    let added = credentials::insert(
         &app.db,
         credentials::NewCredential {
             user: asserted.user(),
             passkey: &passkey,
             wrapped_dek: &req.wrapped_dek,
             label,
+            enroll,
         },
     )
     .await?;
+    if !added {
+        return Err(ApiError::Unauthorized);
+    }
     let body = Registered {
         user_id: asserted.user().uuid(),
     };

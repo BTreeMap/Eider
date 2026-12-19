@@ -52,7 +52,8 @@ let LoginFinish(ch: channel) =
     event SessionIssued(u);
     out(ch, session(u)).
 
-(* register/start with a session: a passkey for the session's own user. *)
+(* register/start with a session: a passkey for the session's own user. The code also needs the user to
+   still have an active passkey, here and at finish; refusing more keeps every property. *)
 let RegisterWithSession(ch: channel) =
     ! in(ch, (=t_reg_sess, u: bitstring, sm: bitstring));
     if sm = mac(ks, (t_sess, u)) then

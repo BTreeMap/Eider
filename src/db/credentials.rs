@@ -4,13 +4,14 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 use webauthn_rs::prelude::Passkey;
 
-use crate::auth::UserId;
+use crate::auth::{Enroll, UserId};
 
 pub struct NewCredential<'a> {
     pub user: UserId,
     pub passkey: &'a Passkey,
     pub wrapped_dek: &'a [u8],
     pub label: &'a str,
+    pub enroll: Enroll,
 }
 
 // Only this module builds an Active, from the row, so its owner is the row's owner.
@@ -43,18 +44,23 @@ pub struct Listed {
     pub revoked_ms: Option<i64>,
 }
 
-pub async fn insert(pool: &PgPool, c: NewCredential<'_>) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO credentials (id, user_id, passkey, wrapped_dek, label) VALUES ($1, $2, $3, $4, $5)",
+// An added passkey needs an active one already there; a purge locks the table, so a racing add waits,
+// then finds none and inserts nothing (users::purge).
+pub async fn insert(pool: &PgPool, c: NewCredential<'_>) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "INSERT INTO credentials (id, user_id, passkey, wrapped_dek, label)
+         SELECT $1, $2, $3, $4, $5
+         WHERE NOT $6 OR EXISTS (SELECT FROM credentials WHERE user_id = $2 AND revoked_at IS NULL)",
     )
     .bind(c.passkey.cred_id().as_slice())
     .bind(c.user.uuid())
     .bind(Json(c.passkey))
     .bind(c.wrapped_dek)
     .bind(c.label)
+    .bind(c.enroll == Enroll::AddPasskey)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(done.rows_affected() == 1)
 }
 
 pub async fn active(

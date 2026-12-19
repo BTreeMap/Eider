@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
-import { Archive, ArchiveRestore, Mail, RefreshCw } from "lucide-react";
+import { Archive, ArchiveRestore, LoaderCircle, Mail, Power } from "lucide-react";
 import { isOn } from "../local.ts";
 import { ddg } from "../relay.ts";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
-import { isArchived, matches, statusText, type Account, type Alias } from "../lib/vault.ts";
+import { matches, statusText, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { day } from "./format.ts";
 import { Button, Card, CopyButton, Disclosure, IconButton, Notice } from "./kit.tsx";
+import { useConfirm } from "./useConfirm.tsx";
 import { INLINE, INPUT, MONO, ROW, ROW_ICON } from "./style.ts";
 import { Write } from "./Write.tsx";
 import { useAction } from "./useAction.ts";
@@ -15,10 +16,9 @@ const STEP = 100;
 
 export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     const [query, setQuery] = useState("");
-    const archived = (a: Alias) => isArchived(a, snap.accounts.get(a.account));
     const hits = snap.aliases.filter((a) => matches(a, snap.accounts.get(a.account), query));
     const list = (aliases: Alias[]) => <AliasList key={query} vault={vault} snap={snap} aliases={aliases} />;
-    const tucked = hits.filter(archived);
+    const tucked = hits.filter((a) => a.archived);
 
     return (
         <div className="grid grid-cols-1 gap-4">
@@ -31,9 +31,9 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
                 onChange={(e) => setQuery(e.target.value)}
             />
             {hits.length === 0 && <p className="py-2 text-center text-muted">{snap.aliases.length ? "No matches" : "No aliases yet"}</p>}
-            {list(hits.filter((a) => !archived(a)))}
+            {list(hits.filter((a) => !a.archived))}
             {tucked.length > 0 && (
-                <Disclosure label={`${tucked.length} archived`} initiallyOpen={snap.aliases.every(archived)}>
+                <Disclosure label={`${tucked.length} archived`} initiallyOpen={snap.aliases.every((a) => a.archived)}>
                     <p className="text-center text-muted">Archived aliases still forward mail.</p>
                     {list(tucked)}
                 </Disclosure>
@@ -44,8 +44,8 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
 
 function AliasList({ vault, snap, aliases }: { vault: Vault; snap: Snapshot; aliases: Alias[] }) {
     const [shown, setShown] = useState(STEP);
-    // With one active Duck account, naming it on every alias is noise.
-    const many = [...snap.accounts.values()].filter((a) => !a.archived).length > 1;
+    // With one Duck account, naming it on every alias is noise.
+    const many = snap.accounts.size > 1;
     if (!aliases.length) return null;
     return (
         <>
@@ -67,19 +67,26 @@ function AliasList({ vault, snap, aliases }: { vault: Vault; snap: Snapshot; ali
 
 function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Alias; account: Account | undefined; many: boolean }) {
     const { busy, error, run } = useAction();
+    const [dialog, confirm] = useConfirm();
     const [writing, setWriting] = useState(false);
     const [badSite, setBadSite] = useState(false);
     const siteNote = useId();
     const strict = isOn("sites");
     const save = (set: Partial<Pick<Alias, "label" | "notes" | "archived">>) => run(() => vault.save({ alias: a.address, set }));
-    // An alias archived with its account comes back with the account, so it has no toggle of its own.
-    const withAccount = account?.archived ?? false;
-    const meta = [day(a.created), (many || withAccount) && `${a.account}@duck.com`, withAccount && "account archived"].filter(Boolean).join(" · ");
-    const check = () =>
+    const meta = many ? `${day(a.created)} · ${a.account}@duck.com` : day(a.created);
+    const archive = async () => {
+        const ask = { title: `Archive ${a.address}?`, body: "It moves below your list and keeps forwarding mail. You can unarchive it any time.", action: "Archive", skip: "archive" } as const;
+        if (a.archived || (await confirm(ask))) save({ archived: !a.archived });
+    };
+    // Deactivating stops mail, so it always asks; reactivating only brings mail back.
+    const forwarding = async () => {
+        const ask = { title: `Deactivate ${a.address}?`, body: "DuckDuckGo stops forwarding mail sent to it. You can reactivate it here any time.", action: "Deactivate", danger: true };
+        if (a.active && !(await confirm(ask))) return;
         run(async () => {
             if (!account) throw new Error(`Sign in to ${a.account}@duck.com first.`);
-            await vault.save({ alias: a.address, set: { active: await ddg.status(account.token, a.address) } });
+            await vault.save({ alias: a.address, set: { active: await ddg.setActive(account.token, a.address, !a.active) } });
         });
+    };
 
     return (
         <li>
@@ -131,18 +138,22 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
                     <span className="min-w-0 flex-1 truncate" title={meta}>
                         {meta}
                     </span>
-                    <Status active={a.active} busy={busy} onCheck={check} />
-                    <IconButton label={`Write from ${a.address}`} aria-expanded={writing} className={`${withAccount ? ROW_ICON : ""} ${writing ? "text-ink" : ""}`} onClick={() => setWriting(!writing)}>
+                    <Status active={a.active} />
+                    <IconButton label={`Write from ${a.address}`} aria-expanded={writing} className={writing ? "text-ink" : ""} onClick={() => setWriting(!writing)}>
                         <Mail size={16} aria-hidden />
                     </IconButton>
-                    {!withAccount && (
-                        <IconButton label={a.archived ? `Unarchive ${a.address}` : `Archive ${a.address}`} title={a.archived ? "Unarchive" : "Archive"} disabled={busy} className={ROW_ICON} onClick={() => save({ archived: !a.archived })}>
-                            {a.archived ? <ArchiveRestore size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
+                    {a.active !== null && (
+                        <IconButton label={a.active ? `Deactivate ${a.address}` : `Reactivate ${a.address}`} title={a.active ? "Deactivate" : "Reactivate"} disabled={busy} onClick={() => void forwarding()}>
+                            {busy ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden /> : <Power size={16} aria-hidden />}
                         </IconButton>
                     )}
+                    <IconButton label={a.archived ? `Unarchive ${a.address}` : `Archive ${a.address}`} title={a.archived ? "Unarchive" : "Archive"} disabled={busy} className={ROW_ICON} onClick={() => void archive()}>
+                        {a.archived ? <ArchiveRestore size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
+                    </IconButton>
                 </div>
                 {writing && <Write from={a.address} inbox={account?.email} />}
                 {error && <Notice className="mt-2">{error}</Notice>}
+                {dialog}
             </Card>
         </li>
     );
@@ -150,18 +161,7 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
 
 const TONE = { true: "bg-success-bg text-success", false: "bg-pending-bg text-pending", null: "bg-danger-bg text-danger" } as const;
 
-// DuckDuckGo's last answer, as a tag; tapping it asks again.
-function Status({ active, busy, onCheck }: { active: boolean | null; busy: boolean; onCheck: () => void }) {
-    const status = statusText(active);
-    return (
-        <button
-            onClick={onCheck}
-            disabled={busy}
-            aria-label={`${status}. Check again`}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${TONE[String(active) as keyof typeof TONE]}`}
-        >
-            <RefreshCw size={12} className={busy ? "motion-safe:animate-spin" : ""} aria-hidden />
-            {status}
-        </button>
-    );
+// DuckDuckGo's last answer. It updates whenever this alias is deactivated or reactivated.
+function Status({ active }: { active: boolean | null }) {
+    return <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${TONE[String(active) as keyof typeof TONE]}`}>{statusText(active)}</span>;
 }

@@ -9,12 +9,10 @@ DuckDuckGo gives you private `@duck.com` addresses but no list of them. A few mo
 - Every alias in one searchable list, with the site you gave it to and your notes.
 - Several Duck accounts side by side; each device can default to a different one.
 - Passkey unlock, with no password. A device stays unlocked until you lock it.
-- A check that asks DuckDuckGo whether an alias still forwards.
-- Archive for aliases and accounts you no longer use. They leave the main list and keep forwarding mail.
+- Deactivate and reactivate aliases at DuckDuckGo. Eider asks before every deactivation.
+- Archive for aliases you no longer use: they leave the main list and keep forwarding mail. An archived account stops being offered for new aliases.
 - New mail from an alias, through your own mail app.
 - A CSV export of the whole list.
-
-Eider never turns an alias off. A mis-tap should not stop your mail; use the banner in a forwarded email instead.
 
 ## Before you start
 
@@ -60,7 +58,7 @@ docker compose run --rm eider users list          # ids, passkey names, item cou
 docker compose run --rm eider users delete <id>
 ```
 
-Deleting is permanent and immediate. It removes the user's passkeys and stored list and ends their sessions. Their aliases keep forwarding at DuckDuckGo.
+Deleting is permanent and immediate. It removes the user's passkeys and stored list and ends their sessions. Their aliases keep forwarding at DuckDuckGo. Deleting doesn't void invites, so someone holding one that hasn't expired can join again as a new user.
 
 ## Backups
 

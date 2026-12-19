@@ -57,7 +57,17 @@ enum Ceremony {
     Register {
         user: Uuid,
         state: PasskeyRegistration,
+        enroll: Enroll,
     },
+}
+
+// What a registration enrolls. Adding a passkey needs the user to still exist when it finishes, so a
+// registration under way cannot bring back a user deleted meanwhile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Enroll {
+    NewUser,
+    AddPasskey,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -103,9 +113,21 @@ pub fn start_login(ceremonies: &MacKey, state: DiscoverableAuthentication) -> St
     ceremonies.issue(&Ceremony::Login { state }, CEREMONY_TTL)
 }
 
-pub fn start_registration(ceremonies: &MacKey, user: UserId, state: PasskeyRegistration) -> String {
+pub fn start_registration(
+    ceremonies: &MacKey,
+    user: UserId,
+    state: PasskeyRegistration,
+    enroll: Enroll,
+) -> String {
     let user = user.0;
-    ceremonies.issue(&Ceremony::Register { user, state }, CEREMONY_TTL)
+    ceremonies.issue(
+        &Ceremony::Register {
+            user,
+            state,
+            enroll,
+        },
+        CEREMONY_TTL,
+    )
 }
 
 pub fn login_state(ceremonies: &MacKey, token: &str) -> Option<DiscoverableAuthentication> {
@@ -118,9 +140,13 @@ pub fn login_state(ceremonies: &MacKey, token: &str) -> Option<DiscoverableAuthe
 pub fn registration_state(
     ceremonies: &MacKey,
     token: &str,
-) -> Option<(UserId, PasskeyRegistration)> {
+) -> Option<(UserId, PasskeyRegistration, Enroll)> {
     match ceremonies.accept(token)? {
-        Ceremony::Register { user, state } => Some((UserId(user), state)),
+        Ceremony::Register {
+            user,
+            state,
+            enroll,
+        } => Some((UserId(user), state, enroll)),
         Ceremony::Login { .. } => None,
     }
 }
@@ -241,11 +267,12 @@ mod tests {
             .start_passkey_registration(user.0, "u", "u", None)
             .unwrap();
         let (_, login) = w.start_discoverable_authentication().unwrap();
-        let reg = start_registration(&key(), user, reg);
+        let reg = start_registration(&key(), user, reg, Enroll::AddPasskey);
         let login = start_login(&key(), login);
         assert!(login_state(&key(), &reg).is_none());
         assert!(registration_state(&key(), &login).is_none());
-        assert_eq!(registration_state(&key(), &reg).unwrap().0, user);
+        let (who, _, enroll) = registration_state(&key(), &reg).unwrap();
+        assert_eq!((who, enroll), (user, Enroll::AddPasskey));
     }
 }
 

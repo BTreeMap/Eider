@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { address, apply, emptyLog, firstArrivals, isArchived, overlay, parsePatch, signIn, username, view, type Patch } from "./vault.ts";
+import { address, apply, emptyLog, firstArrivals, overlay, parsePatch, signIn, username, view, type Patch } from "./vault.ts";
 
 const quiet = address("quiet-river")!;
 const alice = username("alice")!;
@@ -54,14 +54,13 @@ test("signing in sends fresh credentials only", () => {
     assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t3", email: "a@b.c", archived: true });
 });
 
-test("an alias archives alone or with its account; archiving changes no other field", () => {
+test("aliases and accounts archive independently; archiving changes no other field", () => {
     const s = fold(create, { account: alice, set: { token: "t" } }, { alias: quiet, set: { archived: true } });
     const a = s.aliases.get(quiet)!;
     assert.deepEqual([a.archived, a.label, a.active], [true, "github.com", true]);
-    assert.equal(isArchived(a, s.accounts.get(alice)), true);
+    assert.equal(s.accounts.get(alice)!.archived, false);
     const back = fold(create, { alias: quiet, set: { archived: true } }, { alias: quiet, set: { archived: false } }, { account: alice, set: { token: "t", archived: true } });
-    assert.equal(back.aliases.get(quiet)!.archived, false, "newest wins");
-    assert.equal(isArchived(back.aliases.get(quiet)!, back.accounts.get(alice)), true, "the account's archive covers it");
+    assert.equal(back.aliases.get(quiet)!.archived, false, "newest wins, and the account's archive leaves it alone");
     assert.equal(parsePatch(JSON.stringify({ alias: quiet, set: { archived: "yes" } })), null);
 });
 

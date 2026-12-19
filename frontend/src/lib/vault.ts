@@ -162,6 +162,3 @@ export function matches(alias: Alias, account: Account | undefined, query: strin
     if (!q) return true;
     return [alias.address, alias.label, alias.notes, account?.username ?? ""].some((f) => f.toLowerCase().includes(q));
 }
-
-// Archiving only hides: archived aliases still forward mail. An account's archive covers its aliases too.
-export const isArchived = (alias: Alias, account: Account | undefined) => alias.archived || (account?.archived ?? false);

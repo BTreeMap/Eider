@@ -1,8 +1,8 @@
-import { useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode } from "react";
 import { Check, ChevronDown, Copy } from "lucide-react";
 import { buttonClass, FOCUS, INPUT, INPUT_GROUP, MONO, TONES, type Tone } from "./style.ts";
 
-export function Button({ tone = "primary", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone }) {
+export function Button({ tone = "primary", className = "", ...rest }: ComponentProps<"button"> & { tone?: Tone }) {
     return <button className={`${buttonClass(tone)} ${className}`} {...rest} />;
 }
 

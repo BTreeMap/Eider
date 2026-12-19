@@ -92,10 +92,20 @@ impl Ddg {
         Ok(reply.address)
     }
 
-    // None: the address is not owned by this account.
-    pub async fn status(&self, token: &str, address: &str) -> Result<Option<bool>, DdgError> {
+    // Turns forwarding on or off and returns DuckDuckGo's answer. None: not an address of this account.
+    pub async fn set_active(
+        &self,
+        token: &str,
+        address: &str,
+        active: bool,
+    ) -> Result<Option<bool>, DdgError> {
+        let active = if active { "true" } else { "false" };
         let req = self
-            .get("email/addresses", &[("address", address)])
+            .request(
+                Method::PUT,
+                "email/addresses",
+                &[("address", address), ("active", active)],
+            )
             .bearer_auth(token);
         match self.send(req).await {
             Ok(r) => Ok(Some(r.json::<Status>().await?.active)),

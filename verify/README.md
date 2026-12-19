@@ -29,17 +29,17 @@ The model assumes the user's connection to the server is private, so the attacke
 
 The code carries part of the argument in its types. `Asserted` can only be built by `verify_login` and `verify_registration`, and `issue_session` takes one. `UserId` can only be built inside `auth`, and every vault query takes one. These hold by convention more than by construction today: the session key and the generic token signer are public, so other code in the crate could mint a session cookie without an `Asserted`. No code does. The freshness rule for passkey changes, a session issued at most two minutes ago, is the function `fresh_at`, which Kani proves exact for every pair of timestamps. It is checked when adding a passkey starts, not when it finishes, so a passkey can be added up to two and a half minutes after the last assertion.
 
-The model accepts any session with a valid MAC. The code also requires the session's user to still have an active passkey, so a user deleted with `eider users delete` loses access at once. That check only rejects more, so the properties above still hold.
+The model accepts any session with a valid MAC. The code also requires the session's user to still have an active passkey, so a user deleted with `eider users delete` loses access at once. Adding a passkey checks the same when it finishes, so a registration already under way cannot bring a deleted user back. Both checks only reject more, so the properties above still hold.
 
 ### Relay
 
 `proverif/relay.pv` gives the attacker the whole network, Cloudflare included, with one exception: the browser seals to the server's real public key. The key comes from the same origin as the page, and an attacker that could change what the page loads could change the JavaScript as well. Under this attacker, the one-time passphrase, the access token and DuckDuckGo's answer stay secret; the server opens only fields the browser sealed, for the path they were sealed for; and the browser accepts only the server's reply. With the server's HPKE key leaked, all six properties fail, which matches the README's statement that recorded relay traffic then opens.
 
-Only tokens and passphrases are sealed. Duck usernames, alias addresses and status answers travel in the clear by design, so anyone who reads the traffic sees them. The model also leaves out the timestamp, so replaying an envelope to the same endpoint within five minutes is not excluded.
+Only tokens and passphrases are sealed. Duck usernames, alias addresses and status answers travel in the clear by design, so anyone who reads the traffic sees them. The status endpoint, which turns an alias's forwarding on or off, is left out of the model; it seals the token together with the requested state, bound to its path like the endpoints that are modeled. The model also leaves out the timestamp, so replaying an envelope to the same endpoint within five minutes is not excluded.
 
 ### Passkey revocation
 
-`tla/Revoke.tla` models the revoke statement with PostgreSQL semantics: a snapshot at statement start, row locks taken in id order, a recheck of each row after its lock, and registrations inserting rows at the same time, anywhere in id order. TLC checks five concurrent revokes and two registrations. At least one passkey always stays active, and every revoke finishes. Without the row locks, two revokes can leave a user with none.
+`tla/Revoke.tla` models the revoke statement with PostgreSQL semantics: a snapshot at statement start, row locks taken in id order, a recheck of each row after its lock, and registrations inserting rows at the same time, anywhere in id order. TLC checks five concurrent revokes and two registrations. At least one passkey always stays active until an operator deletes the user, and every revoke finishes. Without the row locks, two revokes can leave a user with none.
 
 ### Sync
 
@@ -69,7 +69,7 @@ The proofs hold only as far as these assumptions do.
 
 - The primitives behave as ideal: AES-GCM, AES-KW, HKDF-SHA256, X25519 within HPKE, keyed BLAKE3 and WebAuthn signatures. ProVerif treats them as black boxes.
 - The libraries implement them correctly: webauthn-rs, hpke and blake3 on the server, WebCrypto and @hpke/core in the browser.
-- The browser, the JavaScript it runs and the authenticators are honest.
+- The browser, the JavaScript it runs and the authenticators are honest, and the device keeps browser storage private. With Stay unlocked on, the vault key waits there between visits.
 - PostgreSQL provides the statement snapshots and row locks the models assume, and an IndexedDB transaction is atomic.
 - TLC checks small instances: two tabs and four rows for sync, five revokes and five passkeys for revocation. These sizes cover the interleavings behind every bug we know of, but they are not a proof for every size.
 
@@ -79,6 +79,7 @@ The proofs hold only as far as these assumptions do.
 - A compromised server can serve altered JavaScript, which defeats every property above.
 - Replay within a token's lifetime, and stolen session cookies, as described under sessions.
 - A database restore that reuses seq values; the README's restore step prevents it.
+- `eider users delete`, which removes a user's passkeys and rows on purpose. Integration tests and a race test against PostgreSQL cover it: the user's sessions stop at once, and no append or added passkey racing the delete survives it.
 - Timing and other side channels.
 
 ## Running

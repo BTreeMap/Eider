@@ -332,16 +332,16 @@ async fn mock_ddg() -> String {
             .then(|| Json(json!({"address": "quiet-river-duck"})))
             .ok_or(StatusCode::UNAUTHORIZED)
     }
-    async fn status(Query(q): Query<Value>) -> Result<Json<Value>, StatusCode> {
+    async fn set_active(Query(q): Query<Value>) -> Result<Json<Value>, StatusCode> {
         (q["address"] == "quiet-river-duck")
-            .then(|| Json(json!({"active": true})))
+            .then(|| Json(json!({"active": q["active"] == "true"})))
             .ok_or(StatusCode::NOT_FOUND)
     }
     let router = Router::new()
         .route("/api/auth/loginlink", get(|| async { Json(json!({})) }))
         .route("/api/auth/login", get(login))
         .route("/api/email/dashboard", get(dashboard))
-        .route("/api/email/addresses", post(generate).get(status));
+        .route("/api/email/addresses", post(generate).put(set_active));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -419,18 +419,20 @@ async fn relay_round_trip() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(body["address"], "quiet-river-duck");
 
+    for active in [false, true] {
+        let (sealed, _) = h.seal(
+            "/api/v1/ddg/status",
+            json!({"ts": now_ms(), "token": "access", "active": active}),
+        );
+        let body = json!({"address": "quiet-river-duck@duck.com", "sealed": sealed});
+        assert_eq!(
+            h.call("POST", "/api/v1/ddg/status", c, Some(body)).await.1,
+            json!({ "active": active })
+        );
+    }
     let (sealed, _) = h.seal(
         "/api/v1/ddg/status",
-        json!({"ts": now_ms(), "token": "access"}),
-    );
-    let body = json!({"address": "quiet-river-duck@duck.com", "sealed": sealed});
-    assert_eq!(
-        h.call("POST", "/api/v1/ddg/status", c, Some(body)).await.1,
-        json!({"active": true})
-    );
-    let (sealed, _) = h.seal(
-        "/api/v1/ddg/status",
-        json!({"ts": now_ms(), "token": "access"}),
+        json!({"ts": now_ms(), "token": "access", "active": false}),
     );
     let body = json!({"address": "someone-else", "sealed": sealed});
     assert_eq!(
@@ -824,4 +826,27 @@ async fn deleting_a_user_removes_its_rows_and_sessions() {
     }
     let (s, page) = h.call("GET", "/api/v1/items", Some(&other), None).await;
     assert_eq!((s, &page["total"]), (StatusCode::OK, &json!(1)));
+
+    // A passkey added by a registration started before the delete is refused; a new user is not.
+    use eider::auth::Enroll;
+    use eider::db::credentials::{NewCredential, insert};
+    let passkey =
+        serde_json::from_str(include_str!("../src/db/fixtures/passkey-es256.json")).unwrap();
+    let add = |user, enroll| NewCredential {
+        user: UserId::for_tests(user),
+        passkey: &passkey,
+        wrapped_dek: b"\x00",
+        label: "late",
+        enroll,
+    };
+    assert!(
+        !insert(&h.app.db, add(gone, Enroll::AddPasskey))
+            .await
+            .unwrap()
+    );
+    assert!(
+        insert(&h.app.db, add(Uuid::new_v4(), Enroll::NewUser))
+            .await
+            .unwrap()
+    );
 }

@@ -1,4 +1,4 @@
-export type Tone = "primary" | "quiet";
+export type Tone = "primary" | "quiet" | "danger";
 
 export const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-info";
 
@@ -21,6 +21,7 @@ export const INLINE =
 export const TONES: Record<Tone, string> = {
     primary: "bg-ink text-canvas hover:bg-ink/85 disabled:bg-white/20 disabled:text-muted",
     quiet: "text-muted hover:bg-white/5 hover:text-ink disabled:text-muted/50",
+    danger: "bg-danger text-canvas hover:bg-danger/85 disabled:bg-white/20 disabled:text-muted",
 };
 
 // Shared by buttons and links that act like buttons.

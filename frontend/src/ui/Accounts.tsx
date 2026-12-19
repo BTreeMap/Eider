@@ -4,6 +4,7 @@ import { signIn, username, type Account, type Username } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { count } from "./format.ts";
 import { Button, Card, Disclosure, Field, Notice } from "./kit.tsx";
+import { useConfirm } from "./useConfirm.tsx";
 import { MONO, ROW, ROW_ACTION, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
@@ -112,7 +113,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
             )}
             {archived.length > 0 && (
                 <Disclosure label={`${archived.length} archived`} initiallyOpen={active.length === 0}>
-                    <p className="text-center text-muted">Their aliases are archived too and still forward mail.</p>
+                    <p className="text-center text-muted">New aliases can't come from these. Their aliases stay in your list.</p>
                     {list(archived)}
                 </Disclosure>
             )}
@@ -123,12 +124,17 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
 // The address is the account's name; DuckDuckGo fixes it, so there is nothing to rename.
 function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Account; aliases: number }) {
     const { busy, error, run } = useAction();
+    const [dialog, confirm] = useConfirm();
     const meta = [count(aliases, "alias", "aliases"), a.email && `forwards to ${a.email}`].filter(Boolean).join(" · ");
+    const archive = async () => {
+        const ask = { title: `Archive ${a.username}@duck.com?`, body: "New aliases won't come from it. Its aliases stay in your list and keep forwarding mail.", action: "Archive", skip: "archive" } as const;
+        if (a.archived || (await confirm(ask))) run(() => vault.save({ account: a.username, set: { archived: !a.archived } }));
+    };
     return (
         <Card className="grid grid-cols-1">
             <div className={ROW}>
                 <span className={`min-w-0 flex-1 truncate ${MONO}`}>{a.username}@duck.com</span>
-                <Button tone="quiet" disabled={busy} className={ROW_ACTION} onClick={() => run(() => vault.save({ account: a.username, set: { archived: !a.archived } }))}>
+                <Button tone="quiet" disabled={busy} className={ROW_ACTION} onClick={() => void archive()}>
                     {a.archived ? "Unarchive" : "Archive"}
                 </Button>
             </div>
@@ -138,6 +144,7 @@ function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Acc
                 </span>
             </p>
             {error && <Notice className="mt-2">{error}</Notice>}
+            {dialog}
         </Card>
     );
 }
