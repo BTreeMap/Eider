@@ -7,7 +7,7 @@ export interface Ceremony {
     prf: ArrayBuffer;
 }
 
-const NO_PRF = "This passkey can't unlock a vault: its provider lacks WebAuthn PRF. Use iCloud Keychain, Google Password Manager or Windows Hello, up to date.";
+const NO_PRF = "This passkey's provider can't open a vault yet (it lacks WebAuthn PRF). Use an up-to-date iCloud Keychain, Google Password Manager or Windows Hello.";
 
 function descriptors(list: Json[] | undefined): PublicKeyCredentialDescriptor[] | undefined {
     return list?.map((c) => ({ type: "public-key", id: decode(c.id), transports: c.transports }));

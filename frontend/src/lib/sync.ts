@@ -36,7 +36,7 @@ export class CursorRejected extends Error {
     }
 }
 
-const DISAGREE = "Sync failed: this device and the server disagree. Reload to try again.";
+const DISAGREE = "This device and the server disagree about your vault. Reload to try again.";
 
 export class Mirror {
     private head: Head | null = null;
@@ -71,7 +71,7 @@ export class Mirror {
                 await this.reset();
                 continue;
             }
-            if (page.total === undefined && page.items.length === 0) throw new Error("Sync failed: the server sent an empty page.");
+            if (page.total === undefined && page.items.length === 0) throw new Error("The server sent an empty page. Reload to try again.");
             const next = await this.replica.append(head, page.items, page.cursor);
             if (!next) {
                 await this.load();

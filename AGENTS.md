@@ -78,7 +78,8 @@ Look:
 
 Words:
 - Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename. Alias; create = "New alias"; label shown as "Site", beside "Notes". Passkey has "Name". Status words from `statusText` only.
-- Text short, plain, humanized. Say what user gets. No tab names in messages (nav has no text).
+- Voice = README voice: speak to "you", plain verbs, short sentences, say what user gets or what to do next. No jargon user did not type (PRF only as named cause). No tab names in messages (nav has no text).
+- Shapes: title = noun phrase, no period. Button = verb + object. Switch label = what Eider does (verb phrase); select label = noun. Every settings row has one-sentence hint: what user will notice. Note, hint, error = full sentence with period. Error = what to do; examples as "like github.com". Same word for same thing everywhere ("web address", label, hint and error alike).
 
 Controls:
 - Bottom nav icons only, `aria-label`. Icon needs caption = wrong icon. Icon only when unambiguous, else short quiet text. Icon buttons carry `title`.

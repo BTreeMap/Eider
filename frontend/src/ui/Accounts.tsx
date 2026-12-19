@@ -112,7 +112,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
             )}
             {archived.length > 0 && (
                 <Disclosure label={`${archived.length} archived`} initiallyOpen={active.length === 0}>
-                    <p className="text-center text-muted">Their aliases are archived with them and still forward mail.</p>
+                    <p className="text-center text-muted">Their aliases are archived too and still forward mail.</p>
                     {list(archived)}
                 </Disclosure>
             )}

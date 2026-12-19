@@ -38,11 +38,11 @@ export function SignIn({ onUnlock, auto }: { onUnlock: (keys: Keys) => Promise<v
 
     return (
         <Card className="grid grid-cols-1 gap-4">
-            <h2 className={TITLE}>{registering ? "Create a vault" : "Unlock your vault"}</h2>
+            <h2 className={TITLE}>{registering ? "Create your vault" : "Unlock your vault"}</h2>
             {registering && (
                 <>
-                    <Field label="Invite" value={invite} onChange={(e) => setInvite(e.target.value)} hint={<>Run <code className="font-mono">eider invite</code> on the server.</>} autoComplete="off" spellCheck={false} />
-                    <Notice tone="info">Only your passkeys open this vault. Add a second one in Settings as a backup.</Notice>
+                    <Field label="Invite" value={invite} onChange={(e) => setInvite(e.target.value)} hint={<>Whoever runs this server can make one with <code className="font-mono">eider invite</code>.</>} autoComplete="off" spellCheck={false} />
+                    <Notice tone="info">Only your passkeys can open this vault. Add a second one in Settings as a backup.</Notice>
                 </>
             )}
             {error && <Notice>{error}</Notice>}

@@ -71,7 +71,7 @@ export function Settings({ vault, snap, onLock }: { vault: Vault; snap: Snapshot
                                         disabled={busy}
                                         className={ROW_ACTION}
                                         onClick={() => {
-                                            if (!confirm(`Revoke "${c.label}"? It will no longer unlock this vault.`)) return;
+                                            if (!confirm(`Revoke "${c.label}"? It won't unlock your vault anymore.`)) return;
                                             void run(async () => {
                                                 await session.revokePasskey(vault.keys, c.id);
                                                 refresh();
@@ -131,33 +131,39 @@ function Device({ vault, snap }: { vault: Vault; snap: Snapshot }) {
         <Card className="grid grid-cols-1 gap-4">
             <h2 className={TITLE}>This device</h2>
             <ul className="-my-1 divide-y divide-line">
-                <Setting label="Stay unlocked" hint="Reloading or reopening Eider skips the passkey until you lock." on={prefs.stay} onChange={(on) => toggle("stay", on)} />
-                <Setting label="Ask for a passkey on open" hint="Skips the Unlock button when Eider opens locked." on={prefs.prompt} onChange={(on) => toggle("prompt", on)} />
+                <Setting label="Stay unlocked" hint="Reloading or reopening Eider won't ask for a passkey until you lock." on={prefs.stay} onChange={(on) => toggle("stay", on)} />
+                <Setting label="Ask for a passkey when Eider opens" hint="Saves you a tap on Unlock." on={prefs.prompt} onChange={(on) => toggle("prompt", on)} />
                 {accounts.length > 1 && (
-                    <li className={`${ROW} py-1`}>
-                        <label htmlFor={pick} className="min-w-0 flex-1 truncate">
-                            Default account
-                        </label>
-                        <span className="relative -mr-2 flex min-w-0">
-                            <select
-                                id={pick}
-                                value={pin}
-                                onChange={(e) => {
-                                    setPin(e.target.value);
-                                    if (e.target.value) remember(pinKey, e.target.value);
-                                    else forget(pinKey);
-                                }}
-                                className={`min-h-9 min-w-0 appearance-none truncate rounded-md bg-transparent py-1.5 pr-7 pl-2 text-right text-muted [text-align-last:right] transition-colors hover:bg-white/5 hover:text-ink ${FOCUS}`}
-                            >
-                                <option value="">Last used here</option>
-                                {accounts.map((a) => (
-                                    <option key={a.username} value={a.username}>
-                                        {a.username}@duck.com
-                                    </option>
-                                ))}
-                            </select>
-                            <ChevronDown size={16} className="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 text-muted" aria-hidden />
-                        </span>
+                    <li className="grid grid-cols-1 py-1">
+                        <div className={ROW}>
+                            <label htmlFor={pick} className="min-w-0 flex-1 truncate">
+                                Default account
+                            </label>
+                            <span className="relative -mr-2 flex min-w-0">
+                                <select
+                                    id={pick}
+                                    aria-describedby={`${pick}-hint`}
+                                    value={pin}
+                                    onChange={(e) => {
+                                        setPin(e.target.value);
+                                        if (e.target.value) remember(pinKey, e.target.value);
+                                        else forget(pinKey);
+                                    }}
+                                    className={`min-h-9 min-w-0 appearance-none truncate rounded-md bg-transparent py-1.5 pr-7 pl-2 text-right text-muted [text-align-last:right] transition-colors hover:bg-white/5 hover:text-ink ${FOCUS}`}
+                                >
+                                    <option value="">Last used here</option>
+                                    {accounts.map((a) => (
+                                        <option key={a.username} value={a.username}>
+                                            {a.username}@duck.com
+                                        </option>
+                                    ))}
+                                </select>
+                                <ChevronDown size={16} className="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 text-muted" aria-hidden />
+                            </span>
+                        </div>
+                        <p id={`${pick}-hint`} className="pb-2 text-muted">
+                            New aliases come from this account.
+                        </p>
                     </li>
                 )}
             </ul>

@@ -25,7 +25,7 @@ struct Cli {
 enum Command {
     /// Run the server (default).
     Serve,
-    /// Print an invite token that allows one or more registrations.
+    /// Print an invite. It works more than once until it expires.
     Invite {
         /// Hours until the invite expires, at most a year.
         #[arg(long, default_value_t = 24, value_parser = clap::value_parser!(u64).range(1..=8760))]
@@ -40,9 +40,9 @@ enum Command {
 
 #[derive(Subcommand)]
 enum Users {
-    /// Print each user with its passkey names, item count and storage.
+    /// Show each user's id, passkey names, item count and storage.
     List,
-    /// Delete a user's passkeys and items for good. Its sessions stop working at once.
+    /// Delete a user and everything stored for them. Their sessions end at once.
     Delete { id: uuid::Uuid },
 }
 
@@ -71,7 +71,9 @@ async fn main() -> Result<()> {
 
 async fn users(command: Users) -> Result<()> {
     let url = std::env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
-    let db = db::connect(&url, 1).await.context("database")?;
+    let db = db::connect(&url, 1)
+        .await
+        .context("connect to PostgreSQL")?;
     match command {
         Users::List => {
             let rows = db::users::list(&db).await?;
@@ -103,7 +105,7 @@ async fn users(command: Users) -> Result<()> {
         Users::Delete { id } => {
             let done = db::users::purge(&db, id).await?;
             if done.passkeys == 0 && done.items == 0 {
-                anyhow::bail!("no user {id}");
+                anyhow::bail!("No user {id}.");
             }
             println!(
                 "Deleted user {id}: {} passkeys, {} items.",
