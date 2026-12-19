@@ -60,7 +60,7 @@ docker compose run --rm eider users list          # ids, passkey names, item cou
 docker compose run --rm eider users delete <id>
 ```
 
-Deleting is permanent and immediate. It removes the user's passkeys and stored list and ends their sessions. Their aliases keep forwarding at DuckDuckGo.
+Deleting is permanent and immediate. It removes the user's passkeys and stored list and ends their sessions. Their aliases keep forwarding at DuckDuckGo. Deleting doesn't void invites, so someone holding one that hasn't expired can join again as a new user.
 
 ## Backups
 
