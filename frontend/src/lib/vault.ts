@@ -25,6 +25,7 @@ export interface Account {
     username: Username;
     token: string;
     email: string;
+    notes: string; // the user's own reminder, e.g. which device uses this account; shown only on its card
     archived: boolean;
 }
 
@@ -101,7 +102,7 @@ export interface State {
 export function view(log: Log): State {
     const accounts = new Map<Username, Account>();
     for (const [username, f] of log.accounts)
-        if (f.token !== undefined) accounts.set(username, { username, token: f.token, email: f.email ?? "", archived: f.archived ?? false });
+        if (f.token !== undefined) accounts.set(username, { username, token: f.token, email: f.email ?? "", notes: f.notes ?? "", archived: f.archived ?? false });
     const aliases = new Map<Address, Alias>();
     for (const [address, f] of log.aliases)
         if (f.account !== undefined && f.created !== undefined)
@@ -121,9 +122,9 @@ const bool = (v: unknown) => typeof v === "boolean";
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 // Known fields and their checks. Fields are only ever added, never retyped, so unknown ones are ignored.
-// Retired names, never reused: account "label" (stored rows still carry it; it is ignored).
+// Retired names, never reused: account "label" (stored rows still carry old display names; it is ignored).
 const FIELDS: { account: Record<keyof AccountFields, (v: unknown) => boolean>; alias: Record<keyof AliasFields, (v: unknown) => boolean> } = {
-    account: { token: str, email: str, archived: bool },
+    account: { token: str, email: str, notes: str, archived: bool },
     alias: {
         account: (v) => str(v) && username(v as string) === v,
         created: (v) => Number.isFinite(v),

@@ -21,6 +21,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Browser holds every key. PRF (salt SHA-256("eider prf v1")) → HKDF ("eider kek v1") → KEK. KEK wraps one random DEK per user (AES-KW). DEK seals rows: AES-256-GCM, random 96-bit IV, AAD = user id, plaintext padded to 256-byte buckets.
 - Server never sees plaintext, PRF output, KEK or DEK. Build passkey JSON sent to server field by field.
 - Identity lives inside plaintext (alias `Address`, account `Username`); no ids or versions outside ciphertext. Padding makes create, edit, status, sign-in rows same size.
+- DuckDuckGo calls always send real DuckDuckGo Android app User-Agent (`USER_AGENT` in `ddg.rs`, app's legacy format with `DuckDuckGo/5`). Never custom UA.
 - Relay: DuckDuckGo refuses browser calls, so server relays. Access token and passphrase sealed with HPKE (RFC 9180) to server key; username, alias address, status answer travel clear. Status endpoint sets forwarding (DuckDuckGo `PUT email/addresses`): requested `active` sealed with token, so proxy cannot flip it. Relay keeps nothing. `seal::tests::opens_browser_envelope` pins envelope; changed on purpose = regenerate from `frontend/src/lib/seal.ts`.
 - Crypto split: browser and wire = standard primitives (WebCrypto, HPKE). Server-internal hash, MAC, KDF = BLAKE3; every server key via `blake3::derive_key` from `EIDER_SERVER_SECRET` (`keys.rs`).
 - Passkeys only way in. No recovery code, no bypass.
@@ -78,7 +79,7 @@ Look:
 - Transient state never moves page. Save status in header: hidden until save takes over 1.5 s (CSS delay, no timers); failed save = amber "Not saved", tap retries. Busy button swaps icon for spinner, label stays. Spinners `motion-safe`.
 
 Words:
-- Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename. Alias; create = "New alias"; label shown as "Site", beside "Notes". Passkey has "Name". Status words from `statusText` only.
+- Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename. Account "Notes" (field `notes`) = user's own reminder (e.g. device), shown only on account card, never in place of address. Alias; create = "New alias"; label shown as "Site", beside "Notes". Passkey has "Name". Status words from `statusText` only.
 - Voice = README voice: speak to "you", plain verbs, short sentences, say what user gets or what to do next. No jargon user did not type (PRF only as named cause). No tab names in messages (nav has no text).
 - Shapes: title = noun phrase, no period. Button = verb + object. Switch label = what Eider does (verb phrase); select label = noun. Every settings row has one-sentence hint: what user will notice. Note, hint, error = full sentence with period. Error = what to do; examples as "like github.com". Same word for same thing everywhere ("web address", label, hint and error alike).
 

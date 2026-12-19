@@ -37,7 +37,7 @@ test("an item appears only once it is complete, with defaults for the rest", () 
     assert.equal(fold({ account: alice, set: { archived: true } }).accounts.size, 0, "an account needs a token");
     const s = fold({ alias: quiet, set: { label: "early" } }, { alias: quiet, set: { account: alice, created: 5 } }, { account: alice, set: { token: "t" } });
     assert.deepEqual(s.aliases.get(quiet), { address: quiet, account: alice, created: 5, label: "early", notes: "", active: null, archived: false });
-    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t", email: "", archived: false });
+    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t", email: "", notes: "", archived: false });
 });
 
 test("pending saves win over server rows without changing them", () => {
@@ -53,7 +53,7 @@ test("signing in sends fresh credentials only", () => {
     assert.deepEqual(signIn(fresh), { account: alice, set: { token: "t2", email: "a@b.c" } });
     assert.deepEqual(signIn({ ...fresh, email: "" }), { account: alice, set: { token: "t2" } }, "an unknown email keeps the known one");
     const s = fold(signIn(fresh), { account: alice, set: { archived: true } }, signIn({ ...fresh, token: "t3", email: "" }));
-    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t3", email: "a@b.c", archived: true });
+    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t3", email: "a@b.c", notes: "", archived: true });
 });
 
 test("aliases and accounts archive independently; archiving changes no other field", () => {
@@ -66,10 +66,17 @@ test("aliases and accounts archive independently; archiving changes no other fie
     assert.equal(parsePatch(JSON.stringify({ alias: quiet, set: { archived: "yes" } })), null);
 });
 
+test("an account's notes are its own field; signing in again keeps them", () => {
+    const s = fold({ account: alice, set: { token: "t" } }, { account: alice, set: { notes: "ArkPadR" } }, signIn({ username: alice, token: "t2", email: "" }));
+    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t2", email: "", notes: "ArkPadR", archived: false });
+    const old = fold({ account: alice, set: { token: "t", label: "Work" } });
+    assert.equal(old.accounts.get(alice)!.notes, "", "an old display name never shows up as notes");
+});
+
 test("stored rows with the retired account name still read", () => {
     const old = parsePatch(JSON.stringify({ account: alice, set: { token: "t", email: "a@b.c", label: "alice" } }));
     assert.deepEqual(old, { account: alice, set: { token: "t", email: "a@b.c" } });
-    assert.deepEqual(fold(old!).accounts.get(alice), { username: alice, token: "t", email: "a@b.c", archived: false });
+    assert.deepEqual(fold(old!).accounts.get(alice), { username: alice, token: "t", email: "a@b.c", notes: "", archived: false });
     assert.deepEqual(parsePatch(JSON.stringify({ account: alice, set: { label: "Work" } })), { account: alice, set: {} }, "a name-only edit changes nothing");
 });
 
