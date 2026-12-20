@@ -30,7 +30,29 @@ const step = (s) => console.log("✓", s);
 // Saves sync in the background; the header says "Saving" or "Not saved" until they land.
 const synced = () => page.waitForFunction(() => !/Saving|Not saved/.test(document.querySelector("header")?.textContent ?? ""));
 
+// What this browser stores: every database name, and how many accounts the vault's fold holds.
+const stored = () =>
+    page.evaluate(async () => {
+        const names = (await indexedDB.databases()).map((d) => d.name);
+        const name = names.find((n) => n.startsWith("eider-vault-"));
+        if (!name) return { names, accounts: 0 };
+        const db = await new Promise((resolve, reject) => {
+            const req = indexedDB.open(name);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+        const accounts = await new Promise((resolve) => {
+            const req = db.transaction("accounts").objectStore("accounts").count();
+            req.onsuccess = () => resolve(req.result);
+        });
+        db.close();
+        return { names, accounts };
+    });
+// A database in an older layout, which opening the vault must delete.
+const OLD = "eider-00000000-0000-4000-8000-000000000000";
+
 await page.goto(BASE);
+await page.evaluate((name) => new Promise((resolve) => (indexedDB.open(name).onsuccess = (e) => (e.target.result.close(), resolve()))), OLD);
 await page.getByRole("button", { name: "Use an invite" }).click();
 await page.getByLabel("Invite").fill(invite);
 await page.getByRole("button", { name: "Create with passkey" }).click();
@@ -52,11 +74,16 @@ await page.getByLabel("Site", { exact: true }).fill("");
 await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
 step("account saved and synced");
+const device = await stored();
+if (device.accounts !== 1) throw new Error(`expected the device to keep one account, found ${device.accounts}`);
+if (device.names.includes(OLD)) throw new Error("an older Eider database was left on the device");
+step("the device keeps the fold, one record per item, and no older database");
 
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("button", { name: "Lock" }).click();
 await page.waitForTimeout(1500);
 if (await page.locator("nav").count()) throw new Error("Lock was followed by an automatic unlock");
+if ((await stored()).accounts !== 0) throw new Error("Lock left the vault on the device");
 await page.getByRole("button", { name: "Unlock with passkey" }).click();
 await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
 await page.getByText("alice@duck.com").waitFor();
@@ -76,13 +103,15 @@ if (logins !== 0) throw new Error("a reload asked for a passkey with Stay unlock
 step("reload keeps the vault unlocked without a passkey");
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("switch", { name: "Stay unlocked" }).click();
+if ((await stored()).accounts !== 0) throw new Error("turning Stay unlocked off left the vault on the device");
 await page.reload();
 await reopened();
 if (logins !== 1) throw new Error(`with Stay unlocked off, expected one passkey sign-in on reload, saw ${logins}`);
+if ((await stored()).accounts !== 0) throw new Error("with Stay unlocked off, the vault was stored on the device");
 await page.getByRole("button", { name: "Settings" }).click();
 await page.getByRole("switch", { name: "Stay unlocked" }).click();
 await page.locator("nav").getByRole("button", { name: "Duck accounts" }).click();
-step("with Stay unlocked off, a reload opens the passkey prompt and syncs");
+step("with Stay unlocked off, a reload opens the passkey prompt, syncs, and stores nothing");
 
 // An edit appends a newer row for the same item; after a reload the newest row must win.
 // Archiving asks first (answer "ask"), until "Don't ask again" is ticked (answer "stop").

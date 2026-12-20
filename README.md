@@ -79,7 +79,7 @@ Your browser encrypts the list with a key that only your passkeys can produce. T
 - A server compromised while running sees the access tokens in the calls it relays and could serve altered JavaScript. It could also hold back or reorder stored rows, rolling a field back to an older value.
 - If `EIDER_SERVER_SECRET` leaks, recorded relay traffic can be decrypted and sessions forged. The vaults stay sealed.
 
-A device stays unlocked across reloads and restarts until you lock it or its 30-day session ends. Anyone who can use that browser can open the vault in the meantime, so turn off Stay unlocked under Settings on a shared computer.
+A device stays unlocked across reloads and restarts until you lock it or its 30-day session ends, and keeps a readable copy of your list in the browser. Anyone who can use that browser can open the vault in the meantime. On a shared computer, turn off Stay unlocked under Settings: the device then keeps nothing readable between visits. Locking deletes the device's copy.
 
 If you lose every passkey, the list is gone, though the aliases keep forwarding. Keep two passkeys with different providers and export a copy now and then. Every passkey opens the same vault, so the vault is only as safe as the weakest provider that holds one.
 

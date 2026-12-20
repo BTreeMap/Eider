@@ -2,8 +2,8 @@ import { api, ApiError, explain } from "./api.ts";
 import * as idb from "./idb.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
-import { CursorRejected, Mirror, type Page } from "./lib/sync.ts";
-import { emptyLog, fold, iv, overlay, parsePatch, view, type Account, type Alias, type Patch, type Row, type State, type Username } from "./lib/vault.ts";
+import { CursorRejected, Mirror, volatile, type Page } from "./lib/sync.ts";
+import { emptyLog, fold, iv, overlay, parsePatch, view, type Account, type Alias, type Log, type Patch, type Row, type State, type Username } from "./lib/vault.ts";
 
 export interface Keys {
     userId: string;
@@ -24,11 +24,12 @@ const fetchPage = (cursor: string | null) =>
         throw e instanceof ApiError && e.status === 400 && e.code === "cursor" ? new CursorRejected() : e;
     });
 
-// What the user sees: the server rows in order, then rows posted since the last sync began, then the outbox.
+// What the user sees: the server rows folded in order, then rows posted since the last sync began, then the outbox.
+// With keep on, the fold is stored on this device; off, it lives in memory and each open downloads the vault.
 export class Vault {
     readonly keys: Keys;
     private readonly db: IDBDatabase;
-    private readonly mirror: Mirror;
+    private readonly mirror: Mirror<Log, Log>;
     private base = emptyLog();
     private sent: (Patch | null)[] = [];
     private outbox = new Map<number, Patch | null>();
@@ -38,26 +39,26 @@ export class Vault {
     private listeners = new Set<() => void>();
     private snapshot: Snapshot = { accounts: new Map(), aliases: [], pending: 0, error: null };
 
-    private constructor(keys: Keys, db: IDBDatabase) {
+    private constructor(keys: Keys, db: IDBDatabase, keep: boolean) {
         this.keys = keys;
         this.db = db;
-        this.mirror = new Mirror(idb.replica(db), {
-            replace: (rows) => {
-                this.base = emptyLog();
-                return this.absorb(rows);
-            },
-            extend: (rows) => this.absorb(rows),
+        this.mirror = new Mirror(keep ? idb.replica(db) : volatile(), {
+            replace: (state) => void (this.base = state ?? emptyLog()),
+            fold: (rows) => this.absorb(rows),
         });
     }
 
-    static async open(keys: Keys): Promise<Vault> {
-        const v = new Vault(keys, await idb.open(`eider-${keys.userId}`));
+    static async open(keys: Keys, keep: boolean): Promise<Vault> {
+        void idb.tidy(keys.userId);
+        const db = await idb.open(keys.userId);
+        if (!keep) await idb.replica(db).reset();
+        const v = new Vault(keys, db, keep);
         await v.mirror.load();
-        const entries = await idb.outbox.entries(v.db);
-        const bodies = await Promise.all(entries.map(([, row]) => v.decrypt(row)));
-        entries.forEach(([key], i) => v.outbox.set(key, bodies[i]));
+        const entries = await idb.outbox.entries(db);
+        const bodies = await Promise.all([...entries.values()].map((row) => v.decrypt(row)));
+        [...entries.keys()].forEach((key, i) => v.outbox.set(key, bodies[i]));
         v.emit();
-        // An ended session ends the open; other failures (offline) still show the cached vault.
+        // An ended session ends the open; other failures (offline) still show the stored vault.
         await v.sync().catch((e) => {
             if (e instanceof ApiError && e.code === "unauthorized") {
                 v.lock();
@@ -76,7 +77,15 @@ export class Vault {
 
     getSnapshot = () => this.snapshot;
 
+    // The device stops keeping a copy: the stored fold is deleted and sync goes on in memory. Unsent edits stay.
+    // A commit already under way runs first: IndexedDB orders the two transactions.
+    forget(): Promise<void> {
+        this.mirror.detach();
+        return idb.replica(this.db).reset();
+    }
+
     lock() {
+        void this.forget();
         this.db.close();
         this.listeners.clear();
     }
@@ -107,8 +116,7 @@ export class Vault {
     // Posts the outbox in order and removes each row only after the server has it.
     private async drain() {
         const entries = await idb.outbox.entries(this.db);
-        const queued = new Set(entries.map(([key]) => key));
-        for (const [key, body] of this.outbox) if (!queued.has(key)) this.posted(key, body); // another tab sent it
+        for (const [key, body] of this.outbox) if (!entries.has(key)) this.posted(key, body); // another tab sent it
         for (const [key, row] of entries) {
             await api<void>("POST", "/items", row);
             await idb.outbox.remove(this.db, key);
@@ -116,7 +124,7 @@ export class Vault {
             this.error = null;
             this.emit();
         }
-        if (entries.length) await this.sync();
+        if (entries.size) await this.sync();
     }
 
     private posted(key: number, patch: Patch | null) {
@@ -133,9 +141,9 @@ export class Vault {
     }
 
     // Decrypts in parallel, applies in server order.
-    private async absorb(rows: readonly Row[]) {
+    private async absorb(rows: readonly Row[]): Promise<Log> {
         const patches = await Promise.all(rows.map((r) => this.decrypt(r)));
-        fold(this.base, rows.map((r, i) => [iv(r), patches[i]] as const));
+        return fold(this.base, rows.map((r, i) => [iv(r), patches[i]] as const));
     }
 
     private fail(e: unknown) {

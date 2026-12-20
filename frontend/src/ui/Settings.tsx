@@ -127,7 +127,7 @@ function Device({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     const toggle = (pref: Pref, on: boolean) => {
         setOn(pref, on);
         setPrefs({ ...prefs, [pref]: on });
-        if (pref === "stay") void (on ? kept.put(vault.keys) : kept.clear());
+        if (pref === "stay") void (on ? kept.put(vault.keys) : Promise.all([kept.clear(), vault.forget()]));
     };
 
     return (

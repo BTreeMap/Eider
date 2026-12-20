@@ -28,3 +28,12 @@ export function forget(key: string): void {
 export type Switch = "stay" | "prompt" | "sites" | "archive";
 export const isOn = (s: Switch) => recall(s) !== "off";
 export const setOn = (s: Switch, on: boolean) => remember(s, on ? "on" : "off");
+
+// Calls back when another tab of this browser turns the switch on or off. Returns the unsubscribe.
+export function watch(s: Switch, onChange: (on: boolean) => void): () => void {
+    const listener = (e: StorageEvent) => {
+        if (e.key === `eider.${s}`) onChange(e.newValue !== "off");
+    };
+    addEventListener("storage", listener);
+    return () => removeEventListener("storage", listener);
+}

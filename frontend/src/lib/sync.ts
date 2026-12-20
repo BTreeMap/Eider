@@ -7,24 +7,27 @@ export interface Page {
     total?: number; // present only on the last page
 }
 
-// The replica's position. tag changes on every write, so equal heads mean equal replicas.
+// The replica's position: its cursor, how many server rows it has folded, and a tag that changes on every
+// write, so equal heads mean equal replicas.
 export interface Head {
     cursor: string | null;
+    count: number;
     tag: string;
 }
 
-// The device's copy of the server rows, shared by every tab. Each method is one transaction.
-export interface Replica {
-    load(): Promise<{ head: Head; rows: Row[] }>;
+// The device's folded copy of the vault, shared by every tab. S is the folded state, C what one page changes.
+// Each method is one transaction. A load without state means an empty vault.
+export interface Replica<S, C> {
+    load(): Promise<{ head: Head; state?: S }>;
     // Commits only if the head is still `from`; null means another tab wrote first.
-    append(from: Head, rows: Row[], cursor: string): Promise<Head | null>;
-    reset(): Promise<Head>;
+    commit(from: Head, change: C, cursor: string, count: number): Promise<Head | null>;
+    reset(): Promise<void>;
 }
 
-// What the caller builds from the rows: replaced on load, extended on each page.
-export interface Sink {
-    replace(rows: readonly Row[]): void | Promise<void>;
-    extend(rows: readonly Row[]): void | Promise<void>;
+// The tab's own state: replaced on load; fold applies a page and returns what it changed.
+export interface Sink<S, C> {
+    replace(state?: S): void;
+    fold(rows: readonly Row[]): Promise<C>;
 }
 
 export type Fetch = (cursor: string | null) => Promise<Page>;
@@ -36,27 +39,44 @@ export class CursorRejected extends Error {
     }
 }
 
+const EMPTY: Head = { cursor: null, count: 0, tag: "" };
+
+// Keeps nothing: every load starts from an empty vault. For a device that keeps no copy.
+export function volatile<S, C>(from: Head = EMPTY): Replica<S, C> {
+    let head = from;
+    let n = 0;
+    const move = (cursor: string | null, count: number) => (head = { cursor, count, tag: `v${++n}` });
+    return {
+        load: async () => ({ head: move(null, 0) }),
+        commit: async (at, _change, cursor, count) => (at.tag === head.tag ? move(cursor, count) : null),
+        reset: async () => void move(null, 0),
+    };
+}
+
 const DISAGREE = "This device and the server disagree about your vault. Reload to try again.";
 
-export class Mirror {
+export class Mirror<S, C> {
     private head: Head | null = null;
-    private count = 0;
-    private readonly replica: Replica;
-    private readonly sink: Sink;
+    private replica: Replica<S, C>;
+    private readonly sink: Sink<S, C>;
 
-    constructor(replica: Replica, sink: Sink) {
+    constructor(replica: Replica<S, C>, sink: Sink<S, C>) {
         this.replica = replica;
         this.sink = sink;
     }
 
     async load(): Promise<void> {
-        const { head, rows } = await this.replica.load();
+        const { head, state } = await this.replica.load();
         this.head = head;
-        this.count = rows.length;
-        await this.sink.replace(rows);
+        this.sink.replace(state);
     }
 
-    // On success the sink holds exactly the server's rows as of the last page, in server order.
+    // The device stops keeping a copy: sync goes on from the same position, in memory only.
+    detach(): void {
+        this.replica = volatile(this.head ?? undefined);
+    }
+
+    // On success the sink holds the fold of exactly the server's rows as of the last page, in server order.
     async sync(fetch: Fetch): Promise<void> {
         if (!this.head) await this.load();
         let resets = 0;
@@ -72,16 +92,20 @@ export class Mirror {
                 continue;
             }
             if (page.total === undefined && page.items.length === 0) throw new Error("The server sent an empty page. Reload to try again.");
-            const next = await this.replica.append(head, page.items, page.cursor);
+            let next: Head | null;
+            try {
+                next = await this.replica.commit(head, await this.sink.fold(page.items), page.cursor, head.count + page.items.length);
+            } catch (e) {
+                this.head = null; // the sink holds a page the replica may lack: reload before syncing again
+                throw e;
+            }
             if (!next) {
                 await this.load();
                 continue;
             }
             this.head = next;
-            this.count += page.items.length;
-            await this.sink.extend(page.items);
             if (page.total === undefined) continue;
-            if (page.total === this.count) return;
+            if (page.total === next.count) return;
             // A row committed behind the cursor, or the replica is damaged: start over, once.
             if (resets++) throw new Error(DISAGREE);
             await this.reset();
@@ -89,8 +113,7 @@ export class Mirror {
     }
 
     private async reset() {
-        this.head = await this.replica.reset();
-        this.count = 0;
-        await this.sink.replace([]);
+        await this.replica.reset();
+        await this.load();
     }
 }

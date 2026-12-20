@@ -7,13 +7,16 @@
    at most Limit of them; total = count of visible rows, sent only when nothing
    follows the page.
 
-   Replica: the rows and cursor in IndexedDB, shared by every tab of the user.
-   Tab: keeps a view (the rows its UI was built from and the cursor they reach).
-   It loads the view from the replica, then for each page appends the rows and
-   moves the cursor. On the last page it compares its row count with total. A
-   mismatch resets the replica and fetches everything again, once; a second
-   mismatch fails the sync. A request or transaction can fail, which ends the
-   sync with the view kept; the next sync continues from it. A tab can crash or
+   Replica: the fold of the rows, with the cursor and row count, in IndexedDB,
+   shared by every tab of the user. The model keeps the rows themselves: the
+   fold is a function of them, and folding a page is appending its rows.
+   Tab: keeps a view (the rows its state was folded from and the cursor they
+   reach). It loads the view from the replica, then for each page folds the
+   rows and commits them with the cursor. On the last page it compares its row
+   count with total. A mismatch resets the replica and fetches everything
+   again, once; a second mismatch fails the sync. A failed request ends the
+   sync with the view kept; the next sync continues from it. A failed commit
+   makes the next sync load the view again, as Crash does. A tab can crash or
    reload at any step; the replica persists, the view does not.
 
    The server may reject a tab's cursor at any fetch (its secret changed); the
@@ -21,10 +24,11 @@
    covers whenever a secret change happens.
 
    Not modeled: who writes the server rows (Insert is any writer, so the
-   outbox is outside this model), and a database restore that reuses seq
-   values, which the code assumes never happens.
+   outbox is outside this model), a database restore that reuses seq values,
+   which the code assumes never happens, and the replica of a device that keeps
+   no copy: one tab's, empty at every load, so each load starts as a reset does.
 
-   Atomic = TRUE: rows and cursor are saved in one transaction.
+   Atomic = TRUE: the page's fold, cursor and count are saved in one transaction.
    Cas = TRUE: that transaction commits only if no other tab wrote the replica
    since this tab's view was taken; otherwise the tab reloads its view.
    stale[t] abstracts the head tag: TRUE once another tab has written. *)
@@ -163,11 +167,11 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* A successful sync leaves the tab exactly the rows of its snapshot, in seq
-\* order, so applying them in order gives each identity its newest row.
+\* A successful sync leaves the tab folded from exactly the rows of its
+\* snapshot, in seq order, so each identity has its newest row.
 SyncCorrect == \A t \in Tabs : pc[t] = "done" => view[t] = Sorted(claim[t])
 
-\* The replica never holds a row twice and stays in seq order.
+\* The replica never folds a row twice, and folds them in seq order.
 Ordered == \A i \in 1..(Len(rows) - 1) : rows[i] < rows[i + 1]
 
 \* A tab no other tab has written behind sees the replica as it is.

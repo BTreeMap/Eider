@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { AtSign, LoaderCircle, Plus, RefreshCw, Settings as Cog, UserRound } from "lucide-react";
 import { ApiError, explain } from "./api.ts";
 import { kept } from "./idb.ts";
-import { isOn, recall, remember } from "./local.ts";
+import { isOn, recall, remember, watch } from "./local.ts";
 import * as session from "./session.ts";
 import { Vault, type Keys } from "./vault.ts";
 import { Accounts } from "./ui/Accounts.tsx";
@@ -29,7 +29,7 @@ async function restore(): Promise<Vault | null> {
     const keys = isOn("stay") ? await kept.get() : undefined;
     if (!keys) return null;
     try {
-        return await Vault.open(keys);
+        return await Vault.open(keys, true);
     } catch (e) {
         if (e instanceof ApiError && e.code === "unauthorized") await kept.clear();
         return null;
@@ -53,9 +53,12 @@ export function App() {
         });
     }, []);
 
+    // Stay unlocked turned off in another tab: this tab stops keeping a copy too.
+    useEffect(() => vault ? watch("stay", (on) => void (on || vault.forget())) : undefined, [vault]);
+
     const unlock = async (keys: Keys) => {
         try {
-            setVault(await Vault.open(keys));
+            setVault(await Vault.open(keys, isOn("stay")));
             remember("returning", "1");
             if (isOn("stay")) await kept.put(keys);
         } catch (e) {
