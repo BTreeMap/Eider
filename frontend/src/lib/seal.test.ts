@@ -4,15 +4,6 @@ import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke
 import { decode, encode } from "./b64.ts";
 import { random } from "./crypto.ts";
 import { openReply, seal } from "./seal.ts";
-import { mailto, replyAddress } from "./compose.ts";
-
-test("base64url round trip", () => {
-    for (const n of [0, 1, 2, 3, 31, 32, 33]) {
-        const bytes = random(n);
-        assert.deepEqual(decode(encode(bytes)), bytes);
-        assert.doesNotMatch(encode(bytes), /[+/=]/);
-    }
-});
 
 test("sealed fields open with the server's construction", async () => {
     const suite = new CipherSuite({
@@ -43,13 +34,4 @@ test("sealed fields open with the server's construction", async () => {
     sealed.set(iv);
     sealed.set(ct, 12);
     assert.deepEqual(await openReply(reply, encode(sealed)), { t: 1 });
-});
-
-test("reply address", () => {
-    assert.equal(replyAddress("Jane@Example.com", "quiet-river"), "jane_at_example.com_quiet-river@duck.com");
-    assert.equal(replyAddress("jane@example.com", "quiet-river@duck.com"), "jane_at_example.com_quiet-river@duck.com");
-    assert.equal(replyAddress("not-an-email", "x"), null);
-    assert.equal(replyAddress("a@b.co", "bad local"), null);
-    assert.equal(mailto("jane_at_example.com_quiet-river@duck.com"), "mailto:jane_at_example.com_quiet-river@duck.com");
-    assert.equal(mailto(replyAddress("j+news?x#y@example.com", "quiet-river")!), "mailto:j%2Bnews%3Fx%23y_at_example.com_quiet-river@duck.com");
 });

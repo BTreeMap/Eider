@@ -87,10 +87,11 @@ export class MemReplica implements Replica<Row[], Row[]> {
 // Applies nothing; folding a page changes exactly its rows.
 export const blind: Sink<Row[], Row[]> = { replace: () => {}, fold: async (rows) => [...rows] };
 
-// A tab: a Mirror plus the rows its state was folded from and the snapshot its last page saw.
+// A tab: a Mirror plus the rows its state was folded from, the snapshot its last page saw, and its fetch count.
 export class Tab {
     view: Row[] = [];
     snap: number[] = [];
+    fetches = 0;
     readonly mirror: Mirror<Row[], Row[]>;
     readonly fetch: Fetch;
 
@@ -100,6 +101,7 @@ export class Tab {
             fold: async (rows) => (this.view.push(...rows), [...rows]),
         });
         this.fetch = async (cursor) => {
+            this.fetches++;
             await delay();
             const { snap, ...page } = server.page(cursor);
             if (page.total !== undefined) this.snap = snap;

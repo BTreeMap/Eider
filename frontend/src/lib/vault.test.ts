@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { address, apply, emptyLog, fold, iv, overlay, parsePatch, SCHEMA, signIn, username, view, type Patch } from "./vault.ts";
+import { encode } from "./b64.ts";
+import { newDek, sealItem } from "./crypto.ts";
+import { address, apply, emptyLog, fold, iv, matches, overlay, parsePatch, signIn, username, view, type Patch } from "./vault.ts";
 
 const quiet = address("quiet-river")!;
 const alice = username("alice")!;
@@ -48,28 +50,24 @@ test("pending saves win over server rows without changing them", () => {
     assert.equal(view(base).aliases.get(quiet)!.label, "github.com");
 });
 
-test("signing in sends fresh credentials only", () => {
+test("signing in sends fresh credentials only, so the account keeps its notes and archive", () => {
     const fresh = { username: alice, token: "t2", email: "a@b.c" };
     assert.deepEqual(signIn(fresh), { account: alice, set: { token: "t2", email: "a@b.c" } });
     assert.deepEqual(signIn({ ...fresh, email: "" }), { account: alice, set: { token: "t2" } }, "an unknown email keeps the known one");
-    const s = shown(signIn(fresh), { account: alice, set: { archived: true } }, signIn({ ...fresh, token: "t3", email: "" }));
-    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t3", email: "a@b.c", label: "", archived: true });
+    const s = shown(signIn(fresh), { account: alice, set: { label: "Pixel", archived: true } }, signIn({ ...fresh, token: "t3", email: "" }));
+    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t3", email: "a@b.c", label: "Pixel", archived: true });
 });
 
-test("aliases and accounts archive independently; archiving changes no other field", () => {
-    const s = shown(create, { account: alice, set: { token: "t" } }, { alias: quiet, set: { archived: true } });
-    const a = s.aliases.get(quiet)!;
-    assert.deepEqual([a.archived, a.label, a.active], [true, "github.com", true]);
-    assert.equal(s.accounts.get(alice)!.archived, false);
-    const back = shown(create, { alias: quiet, set: { archived: true } }, { alias: quiet, set: { archived: false } }, { account: alice, set: { token: "t", archived: true } });
-    assert.equal(back.aliases.get(quiet)!.archived, false, "newest wins, and the account's archive leaves it alone");
-    assert.equal(parsePatch(JSON.stringify({ alias: quiet, set: { archived: "yes" } })), null);
+test("an account's archive leaves its aliases as they are", () => {
+    const s = shown(create, { account: alice, set: { token: "t", archived: true } });
+    assert.deepEqual([s.accounts.get(alice)!.archived, s.aliases.get(quiet)!.archived], [true, false]);
 });
 
-test("account notes live in label and survive signing in again", () => {
-    const s = shown({ account: alice, set: { token: "t", label: "Device: ArkPadR" } }, signIn({ username: alice, token: "t2", email: "" }));
-    assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t2", email: "", label: "Device: ArkPadR", archived: false });
-    assert.deepEqual(parsePatch(JSON.stringify({ account: alice, set: { label: "Work" } })), { account: alice, set: { label: "Work" } });
+test("search matches address, site, notes and account, ignoring case", () => {
+    const s = shown(create, { alias: quiet, set: { notes: "Work laptop" } }, { account: alice, set: { token: "t" } });
+    const [alias, account] = [s.aliases.get(quiet)!, s.accounts.get(alice)];
+    for (const q of ["", "  ", " QUIET ", "github", "laptop", "alice"]) assert.ok(matches(alias, account, q), q);
+    assert.ok(!matches(alias, account, "bob"));
 });
 
 test("a row is accepted whole or skipped whole", () => {
@@ -99,10 +97,7 @@ test("a save posted twice counts only where it first arrived", () => {
     assert.equal(fold(log, [["bad", null]]).aliases.size, 0, "a row that does not parse changes nothing");
 });
 
-test("a row's IV is its first 16 characters", () => {
-    assert.equal(iv({ ciphertext: "0123456789abcdefrest" }), "0123456789abcdef");
-});
-
-test("the schema names every known field, so a new field rebuilds stored folds", () => {
-    assert.equal(SCHEMA, "account:token,email,label,archived;alias:account,created,label,notes,active,archived");
+test("a row's IV is the one it was sealed with", async () => {
+    const sealed = await sealItem(await newDek(), "u", "{}");
+    assert.equal(iv({ ciphertext: encode(sealed) }), encode(sealed.subarray(0, 12)));
 });

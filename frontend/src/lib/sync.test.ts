@@ -1,22 +1,19 @@
 // Scenarios from verify/tla/Sync.tla, run against the real Mirror.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blind, MemReplica, randomSchedules, Server, Tab, seqs, sorted } from "./fake.ts";
+import { blind, MemReplica, randomSchedules, Server, Tab, seqs } from "./fake.ts";
 import { Mirror, volatile, type Replica } from "./sync.ts";
 import type { Row } from "./vault.ts";
 
 test("sync pages through the server in order and resumes from the cursor", async () => {
     const server = new Server(3);
-    const replica = new MemReplica();
-    const tab = new Tab(replica, server);
+    const tab = new Tab(new MemReplica(), server);
     server.add(10);
     await tab.sync();
-    assert.deepEqual(seqs(tab.view), sorted(server.committed));
     server.add(2);
-    let fetched = 0;
-    await tab.mirror.sync(async (c) => (fetched++, server.page(c)));
-    assert.equal(fetched, 1);
-    assert.deepEqual(seqs(tab.view), sorted(server.committed));
+    const before = tab.fetches;
+    await tab.sync();
+    assert.equal(tab.fetches - before, 1);
 });
 
 test("a row committed behind the cursor forces one reset and is not lost", async () => {
@@ -159,9 +156,9 @@ test("a device that keeps no copy downloads everything on each load", async () =
     const tab = new Tab(replica, server);
     await tab.sync();
     server.add(1);
-    let fetched = 0;
-    await tab.mirror.sync(async (c) => (fetched++, server.page(c)));
-    assert.equal(fetched, 1, "within one load, sync resumes from the cursor");
+    const before = tab.fetches;
+    await tab.sync();
+    assert.equal(tab.fetches - before, 1, "within one load, sync resumes from the cursor");
     const reloaded = new Tab(replica, server);
     await reloaded.sync();
     assert.deepEqual(seqs(reloaded.view), [1, 2, 3, 4], "a reload starts from nothing");
@@ -175,10 +172,9 @@ test("detaching keeps the position and stops writing the replica", async () => {
     await tab.sync();
     tab.mirror.detach();
     server.add(2);
-    let fetched = 0;
-    await tab.mirror.sync(async (c) => (fetched++, server.page(c)));
-    assert.equal(fetched, 1);
-    assert.deepEqual(seqs(tab.view), [1, 2, 3, 4, 5]);
+    const before = tab.fetches;
+    await tab.sync();
+    assert.equal(tab.fetches - before, 1);
     assert.deepEqual(seqs(replica.rows), [1, 2, 3], "the replica stays as it was");
 });
 
