@@ -37,9 +37,9 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Persistent formats: schema; `Patch` JSON and fold rules; padding, AAD; PRF salt, HKDF info, AES-KW; IndexedDB stores (outbox survives upgrades; db `eider`, store `keys`, record `unlocked`); stored `Passkey` JSON (fixtures `src/db/fixtures/`); rpId.
 - Rows append-only. Triggers forbid UPDATE, DELETE, TRUNCATE on `items`; DELETE, TRUNCATE on `credentials`. Only exception: `users::purge` sets `eider.purge` = user id for its transaction; trigger then allows DELETE of that user's rows. Purge first locks `items`, `credentials` SHARE, so racing append or added passkey waits, then finds no passkey. Nothing else sets `eider.purge`.
 - Save = append one `Patch`: `{"alias"|"account": id, "set": {changed fields}}`, changed fields only. Known account signed in again: send fresh credentials only (`signIn`).
-- Fold (`apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored.
+- Fold (`fold`, `apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored.
 - Fields never removed or retyped. Any new use of field must read every stored value right.
-- Row applies once, at first arrival of its IV (`firstArrivals`). Retries and replays change nothing.
+- Row applies once: item keeps IVs of its rows, repeated IV changes nothing (`apply`). Retries and replays change nothing.
 - Sync: page rows plus cursor saved in one IndexedDB transaction, only if head tag unchanged (`Replica.append`). Never split. Rejected cursor (400 `cursor`) or count mismatch = reset once (`CursorRejected`). View = fold over server rows, then sent, then outbox.
 - `seq` stays server-side except inside signed cursor; client keeps order via auto-increment IndexedDB keys. README restore step moves `seq` past old values so clients reset; keep it valid.
 

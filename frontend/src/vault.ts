@@ -3,7 +3,7 @@ import * as idb from "./idb.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
 import { CursorRejected, Mirror, type Page } from "./lib/sync.ts";
-import { apply, emptyLog, firstArrivals, overlay, parsePatch, view, type Account, type Alias, type Patch, type Row, type State, type Username } from "./lib/vault.ts";
+import { emptyLog, fold, iv, overlay, parsePatch, view, type Account, type Alias, type Patch, type Row, type State, type Username } from "./lib/vault.ts";
 
 export interface Keys {
     userId: string;
@@ -30,7 +30,6 @@ export class Vault {
     private readonly db: IDBDatabase;
     private readonly mirror: Mirror;
     private base = emptyLog();
-    private seen = new Set<string>();
     private sent: (Patch | null)[] = [];
     private outbox = new Map<number, Patch | null>();
     private state: State = view(emptyLog());
@@ -45,7 +44,6 @@ export class Vault {
         this.mirror = new Mirror(idb.replica(db), {
             replace: (rows) => {
                 this.base = emptyLog();
-                this.seen = new Set();
                 return this.absorb(rows);
             },
             extend: (rows) => this.absorb(rows),
@@ -134,10 +132,10 @@ export class Vault {
         }
     }
 
-    // Decrypts in parallel, applies in order.
+    // Decrypts in parallel, applies in server order.
     private async absorb(rows: readonly Row[]) {
-        const fresh = firstArrivals(rows, this.seen);
-        for (const patch of await Promise.all(fresh.map((r) => this.decrypt(r)))) if (patch) apply(this.base, patch);
+        const patches = await Promise.all(rows.map((r) => this.decrypt(r)));
+        fold(this.base, rows.map((r, i) => [iv(r), patches[i]] as const));
     }
 
     private fail(e: unknown) {
