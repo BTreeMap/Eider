@@ -1,5 +1,6 @@
 import { api, ApiError, explain } from "./api.ts";
 import * as idb from "./idb.ts";
+import { clearRecent } from "./local.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
 import { CursorRejected, Mirror, volatile, type Page } from "./lib/sync.ts";
@@ -50,6 +51,7 @@ export class Vault {
 
     static async open(keys: Keys, keep: boolean): Promise<Vault> {
         void idb.tidy(keys.userId);
+        clearRecent(keys.userId);
         const db = await idb.open(keys.userId);
         if (!keep) await idb.replica(db).reset();
         const v = new Vault(keys, db, keep);
@@ -77,9 +79,10 @@ export class Vault {
 
     getSnapshot = () => this.snapshot;
 
-    // The device stops keeping a copy: the stored fold is deleted and sync goes on in memory. Unsent edits stay.
-    // A commit already under way runs first: IndexedDB orders the two transactions.
+    // The device stops keeping a copy: the stored fold and the Recent list are deleted, and sync goes on in
+    // memory. Unsent edits stay. A commit already under way runs first: IndexedDB orders the two transactions.
     forget(): Promise<void> {
+        clearRecent();
         this.mirror.detach();
         return idb.replica(this.db).reset();
     }
