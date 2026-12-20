@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs every proof. Each model also runs in a broken variant that must fail,
-# so a model that proves nothing by accident is caught.
+# Runs the proofs: verify/run.sh [sync] [revoke] [proverif] [kani], all four by default.
+# Each model also runs in a broken variant that must fail, so a model that proves
+# nothing by accident is caught. CI runs each part as its own job.
 #   PROVERIF   proverif binary (default: proverif on PATH)
 #   TLA2TOOLS  tla2tools.jar (default: verify/tla2tools.jar)
-#   SKIP_KANI  set to skip cargo kani
 set -euo pipefail
 cd "$(dirname "$0")"
 PROVERIF=${PROVERIF:-proverif}
@@ -46,28 +46,33 @@ pv() { # file expected(true|false) [letfun flag value]
     fi
 }
 
-tlc Sync Sync pass
-tlc Sync SyncNonAtomic SyncCorrect
-tlc Sync SyncNoCas Ordered
-tlc Revoke Revoke pass
-tlc Revoke RevokeNoLocks KeepsOne
-
-pv vault true
-pv vault false leak_provider true
-pv auth true
-pv auth false check_rp false
-pv relay true
-pv relay false leak_server_key true
-
-if [ -z "${SKIP_KANI:-}" ]; then
-    out="$work/kani.out"
-    (cd .. && cargo kani) >"$out" 2>&1 || true
-    if grep -qE '^Complete - [0-9]+ successfully verified harnesses, 0 failures' "$out"; then
-        ok "kani: $(grep -oE '[0-9]+ successfully verified harnesses' "$out")"
-    else
-        bad "kani"
-        grep -E 'VERIFICATION|Failed Checks|error' "$out" | tail -30
-    fi
-fi
+for part in ${*:-sync revoke proverif kani}; do
+    case $part in
+    sync)
+        tlc Sync Sync pass
+        tlc Sync SyncNonAtomic SyncCorrect
+        tlc Sync SyncNoCas Ordered ;;
+    revoke)
+        tlc Revoke Revoke pass
+        tlc Revoke RevokeNoLocks KeepsOne ;;
+    proverif)
+        pv vault true
+        pv vault false leak_provider true
+        pv auth true
+        pv auth false check_rp false
+        pv relay true
+        pv relay false leak_server_key true ;;
+    kani)
+        out="$work/kani.out"
+        (cd .. && cargo kani -j) >"$out" 2>&1 || true # harnesses in parallel, one per core
+        if grep -qE '^Complete - [0-9]+ successfully verified harnesses, 0 failures' "$out"; then
+            ok "kani: $(grep -oE '[0-9]+ successfully verified harnesses' "$out")"
+        else
+            bad "kani"
+            grep -E 'VERIFICATION|Failed Checks|error' "$out" | tail -30
+        fi ;;
+    *) bad "unknown part $part (sync, revoke, proverif, kani)" ;;
+    esac
+done
 
 exit "$fail"

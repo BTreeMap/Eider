@@ -88,4 +88,4 @@ The proofs hold only as far as these assumptions do.
 PROVERIF=/path/to/proverif TLA2TOOLS=/path/to/tla2tools.jar verify/run.sh
 ```
 
-The script needs ProVerif 2.05, tla2tools 1.8.0 with Java, and Kani (`cargo install --locked kani-verifier && cargo kani setup`); set `SKIP_KANI=1` to skip Kani. Every TLA+ and ProVerif model also runs in a broken variant that must fail, so a model that silently stops proving anything fails the run. CI runs the same script on every push.
+The script needs ProVerif 2.05, tla2tools 1.8.0 with Java, and Kani (`cargo install --locked kani-verifier && cargo kani setup`). It runs four parts, `sync`, `revoke`, `proverif` and `kani`; name some to run only those, as in `verify/run.sh sync revoke proverif`. Every TLA+ and ProVerif model also runs in a broken variant that must fail, so a model that silently stops proving anything fails the run. CI runs each part as its own job on every push.

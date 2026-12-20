@@ -112,7 +112,7 @@ cargo clippy --all-features --all-targets -- -D warnings
 DATABASE_URL=postgres://eider:eider@localhost:5432/eider cargo test --features integration
 cd frontend && npm ci && npm run verify          # lint, test, build
 EIDER_URL=http://localhost:8080 EIDER_INVITE=$(eider invite) npm run e2e   # passkey flow, virtual authenticator
-PROVERIF=... TLA2TOOLS=... verify/run.sh         # TLC, ProVerif, Kani; see verify/README.md
+PROVERIF=... TLA2TOOLS=... verify/run.sh         # parts sync, revoke, proverif, kani; all by default
 ```
 
 Cargo embeds `frontend/dist` as built: run `npm run build` first, else server serves placeholder. `npm run dev` proxies `/api` to `localhost:8080`. Integration tests need PostgreSQL 18+. UI change: look at it at 390 and 760 px before commit.
@@ -131,7 +131,7 @@ Cargo embeds `frontend/dist` as built: run `npm run build` first, else server se
 | `migrations/` | Schema, run on boot under advisory lock |
 | `frontend/src/lib/` | Pure core: crypto, sealing, vault model, sync |
 | `frontend/src/` | Runtime: API client, passkeys, relay, encrypted sync, screens |
-| `verify/` | Proofs; `run.sh` runs all plus broken variants |
+| `verify/` | Proofs; `run.sh` runs each part with its broken variants; CI runs parts in parallel |
 | `frontend/icon/mark.svg` | Only icon source; `frontend/scripts/icons.sh` regenerates `public/` |
 
 ## Commits
