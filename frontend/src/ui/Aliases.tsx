@@ -3,7 +3,7 @@ import { Archive, ArchiveRestore, LoaderCircle, Mail, Power } from "lucide-react
 import { isOn } from "../local.ts";
 import { ddg } from "../relay.ts";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
-import { searcher, statusText, type Account, type Alias } from "../lib/vault.ts";
+import { MAX, searcher, statusText, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { day } from "./format.ts";
 import { Button, Card, CopyButton, Disclosure, IconButton, Notice } from "./kit.tsx";
@@ -110,6 +110,7 @@ const AliasRow = memo(function AliasRow({ vault, alias: a, account, many }: { va
                     ref={site}
                     aria-label={`Site of ${a.address}`}
                     placeholder="Site"
+                    maxLength={MAX.label}
                     defaultValue={a.label}
                     aria-invalid={badSite || undefined}
                     aria-describedby={badSite ? siteNote : undefined}
@@ -141,6 +142,7 @@ const AliasRow = memo(function AliasRow({ vault, alias: a, account, many }: { va
                     aria-label={`Notes on ${a.address}`}
                     placeholder="Notes"
                     rows={1}
+                    maxLength={MAX.notes}
                     defaultValue={a.notes}
                     onBlur={(e) => e.target.value !== a.notes && save({ notes: e.target.value })}
                     className={`resize-none field-sizing-content ${INLINE}`}

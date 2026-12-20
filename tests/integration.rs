@@ -277,6 +277,19 @@ async fn items_page_stops_at_a_mebibyte() {
     let (user, cookie) = h.member().await;
     seed(&h, user, 40, 32 * 1024).await;
     assert_eq!(pages(&h, &cookie, None).await.0, [32, 8]);
+
+    let row = |n: usize| Some(json!({ "ciphertext": URL_SAFE_NO_PAD.encode(vec![1u8; n]) }));
+    let (s, _) = h
+        .call("POST", "/api/v1/items", Some(&cookie), row(32 * 1024))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, body) = h
+        .call("POST", "/api/v1/items", Some(&cookie), row(32 * 1024 + 1))
+        .await;
+    assert_eq!(
+        (s, &body["error"]),
+        (StatusCode::BAD_REQUEST, &json!("ciphertext"))
+    );
 }
 
 // A restore from an older backup loses the rows a device already has; the page refuses its cursor,

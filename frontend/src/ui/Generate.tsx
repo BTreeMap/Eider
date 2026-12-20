@@ -3,7 +3,7 @@ import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
 import { isOn, noteRecent, recall, recent, remember } from "../local.ts";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
 import { ddg } from "../relay.ts";
-import { address } from "../lib/vault.ts";
+import { address, MAX } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Address, Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
 import { INPUT, MONO, ROW, ROW_ICON, TITLE } from "./style.ts";
@@ -82,6 +82,7 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
                 <Field
                     label="Site"
                     placeholder="github.com"
+                    maxLength={MAX.label}
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
                     onBlur={() => {

@@ -42,6 +42,10 @@ export interface Alias {
 type AccountFields = Omit<Account, "username">;
 type AliasFields = Omit<Alias, "address">;
 
+// The longest value the UI saves in each free-text field, in UTF-16 code units, as maxLength counts them. Site and
+// an account's notes are both a label.
+export const MAX = { label: 256, notes: 4096 } as const;
+
 // One row: an item named by its identity, and only the fields this save changes. Also the wire format.
 export type Patch = { account: Username; set: Partial<AccountFields> } | { alias: Address; set: Partial<AliasFields> };
 

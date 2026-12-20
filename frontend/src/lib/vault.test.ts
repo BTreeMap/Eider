@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { encode } from "./b64.ts";
 import { newDek, sealItem } from "./crypto.ts";
 import { rng } from "./fake.ts";
-import { address, apply, emptyLog, Folded, fold, iv, parsePatch, searcher, signIn, username, view, type Address, type Alias, type Log, type Patch, type State, type Username } from "./vault.ts";
+import { address, apply, emptyLog, Folded, fold, iv, MAX, parsePatch, searcher, signIn, username, view, type Address, type Alias, type Log, type Patch, type State, type Username } from "./vault.ts";
 
 const quiet = address("quiet-river")!;
 const alice = username("alice")!;
@@ -186,6 +186,20 @@ test("folding page by page keeps the lists equal to building them afresh", () =>
             before = pending.length ? null : now;
         }
     }
+});
+
+test("the largest row the UI can save fits the server's 32 KiB cap", async () => {
+    // Every free-text field at its cap, every character one JSON escapes to six bytes (lowercasing a site grows
+    // it less), and every field set at once, which no single save does.
+    const worst = (n: number) => "\u0001".repeat(n);
+    const local = "a".repeat(64);
+    const patch: Patch = {
+        alias: address(local)!,
+        set: { account: username(local)!, created: Number.MAX_SAFE_INTEGER, label: worst(MAX.label), notes: worst(MAX.notes), active: false, archived: false },
+    };
+    const sealed = await sealItem(await newDek(), "00000000-0000-4000-8000-000000000000", JSON.stringify(patch));
+    assert.ok(sealed.length <= 32 * 1024, `${sealed.length} bytes`); // MAX_CIPHERTEXT_LEN in src/api/vault.rs
+    assert.ok(sealed.length > 24 * 1024, "the cap leaves room, not a wide margin");
 });
 
 test("an unchanged item keeps its display object across views", () => {

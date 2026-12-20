@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { ddg } from "../relay.ts";
-import { signIn, username, type Account, type Username } from "../lib/vault.ts";
+import { MAX, signIn, username, type Account, type Username } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { count } from "./format.ts";
 import { Button, Card, Disclosure, Field, Notice } from "./kit.tsx";
@@ -146,6 +146,7 @@ const AccountRow = memo(function AccountRow({ vault, account: a, aliases }: { va
                 aria-label={`Notes on ${a.username}@duck.com`}
                 placeholder="Notes"
                 rows={1}
+                maxLength={MAX.label}
                 defaultValue={a.label}
                 onBlur={(e) => e.target.value !== a.label && run(() => vault.save({ account: a.username, set: { label: e.target.value } }))}
                 className={`resize-none field-sizing-content ${INLINE}`}
