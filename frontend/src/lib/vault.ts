@@ -5,7 +5,8 @@ export type Username = string & { readonly [brand]: "Username" };
 export type Address = string & { readonly [brand]: "Address" };
 
 const LOCAL = /^[a-z0-9-]{1,64}$/;
-const USERNAME = /^[a-z0-9]{1,64}$/;
+// A Duck username may hold "_", the rule in DuckDuckGo's browser extension; a generated alias holds "-".
+const USERNAME = /^[a-z0-9_]{1,64}$/;
 
 const localPart = (raw: string) => raw.trim().toLowerCase().replace(/@duck\.com$/, "");
 
@@ -24,6 +25,7 @@ export interface Account {
     username: Username;
     token: string;
     email: string;
+    label: string; // shown as Notes: the user's own reminder, e.g. which device uses this account; only on its card
     archived: boolean;
 }
 
@@ -100,7 +102,7 @@ export interface State {
 export function view(log: Log): State {
     const accounts = new Map<Username, Account>();
     for (const [username, f] of log.accounts)
-        if (f.token !== undefined) accounts.set(username, { username, token: f.token, email: f.email ?? "", archived: f.archived ?? false });
+        if (f.token !== undefined) accounts.set(username, { username, token: f.token, email: f.email ?? "", label: f.label ?? "", archived: f.archived ?? false });
     const aliases = new Map<Address, Alias>();
     for (const [address, f] of log.aliases)
         if (f.account !== undefined && f.created !== undefined)
@@ -120,9 +122,8 @@ const bool = (v: unknown) => typeof v === "boolean";
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 // Known fields and their checks. Fields are only ever added, never retyped, so unknown ones are ignored.
-// Retired names, never reused: account "label" (stored rows still carry it; it is ignored).
 const FIELDS: { account: Record<keyof AccountFields, (v: unknown) => boolean>; alias: Record<keyof AliasFields, (v: unknown) => boolean> } = {
-    account: { token: str, email: str, archived: bool },
+    account: { token: str, email: str, label: str, archived: bool },
     alias: {
         account: (v) => str(v) && username(v as string) === v,
         created: (v) => Number.isFinite(v),

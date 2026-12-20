@@ -2,7 +2,7 @@
 
 Eider's security rests on a few claims: the server cannot read what never leaves the browser or forge items, only your passkeys can get a session, and the vault on each device matches the server. This directory checks those claims by machine. ProVerif proves the protocols against an active attacker, TLC model-checks the concurrent parts, and Kani proves small Rust functions for every input. The browser has no comparable tools, so its side is covered by tests, which mirror the models where they can.
 
-The ProVerif and TLA+ models are written by hand. Each was reviewed against the code by a reader who did not see this document, and the PostgreSQL behaviour that `Revoke.tla` and `Sync.tla` assume was tested with concurrent sessions on PostgreSQL 16 (production targets 18).
+The ProVerif and TLA+ models are written by hand and change in the same commit as the code they mirror.
 
 ## What is proved
 
@@ -27,7 +27,7 @@ Dropping the server's check of the relying-party ID breaks all four.
 
 The model assumes the user's connection to the server is private, so the attacker never sees her assertions or her cookie. Two cases are therefore not covered. A login/finish request replayed within its 30-second lifetime would yield a session. A stolen session cookie younger than two minutes is enough to add the thief's own passkey, which can then sign in after the cookie expires and revoke the user's passkeys, locking her out of a vault it still cannot decrypt.
 
-The code carries part of the argument in its types. `Asserted` can only be built by `verify_login` and `verify_registration`, and `issue_session` takes one. `UserId` can only be built inside `auth`, and every vault query takes one. These hold by convention more than by construction today: the session key and the generic token signer are public, so other code in the crate could mint a session cookie without an `Asserted`. No code does. The freshness rule for passkey changes, a session issued at most two minutes ago, is the function `fresh_at`, which Kani proves exact for every pair of timestamps. It is checked when adding a passkey starts, not when it finishes, so a passkey can be added up to two and a half minutes after the last assertion.
+The code carries part of the argument in its types. `Asserted` can only be built by `verify_login` and `verify_registration`, and `issue_session` takes one. `UserId` can only be built inside `auth`, and every vault query takes one. These hold by convention more than by construction: the session key and the generic token signer are public, so other code in the crate could mint a session cookie without an `Asserted`. No code does. The freshness rule for passkey changes, a session issued at most two minutes ago, is the function `fresh_at`, which Kani proves exact for every pair of timestamps. It is checked when adding a passkey starts, not when it finishes, so a passkey can be added up to two and a half minutes after the last assertion.
 
 The model accepts any session with a valid MAC. The code also requires the session's user to still have an active passkey, so a user deleted with `eider users delete` loses access at once. Adding a passkey checks the same when it finishes, so a registration already under way cannot bring a deleted user back. Both checks only reject more, so the properties above still hold.
 
@@ -45,7 +45,7 @@ Only tokens and passphrases are sealed. Duck usernames, alias addresses and stat
 
 `tla/Sync.tla` models the server's page query, rows that commit out of sequence order, and two browser tabs sharing one IndexedDB replica. Either tab can crash, or have a request or transaction fail, at any step. TLC checks that every successful sync leaves the tab with exactly the server's rows in sequence order, and that the replica never holds a row twice.
 
-The model found a bug in an earlier client, which saved a page's rows and its cursor in separate transactions. A reload between the two could duplicate a page; if a row also committed behind the cursor, the duplicate and the missing row cancelled out in the row count, and sync reported success with a wrong vault. A second failure came from two tabs appending the same page. The client now writes rows and cursor in one transaction that commits only if no other tab has written since. `SyncNonAtomic.cfg` and `SyncNoCas.cfg` reproduce the two failures.
+The client writes a page's rows and its cursor in one transaction that commits only if no other tab has written since. Both halves matter. With rows and cursor in separate transactions, a reload between the two duplicates a page; if a row also commits behind the cursor, the duplicate and the missing row cancel out in the row count, and sync reports success with a wrong vault. Without the check, two tabs can append the same page. `SyncNonAtomic.cfg` and `SyncNoCas.cfg` show the two failures.
 
 The server may also reject a tab's cursor at any fetch, as it does after `EIDER_SERVER_SECRET` changes; the tab then resets once, like after a count mismatch. The model treats the writer of server rows as abstract. It does not cover how the browser posts its own edits, and it assumes seq values are never reused.
 
@@ -71,7 +71,7 @@ The proofs hold only as far as these assumptions do.
 - The libraries implement them correctly: webauthn-rs, hpke and blake3 on the server, WebCrypto and @hpke/core in the browser.
 - The browser, the JavaScript it runs and the authenticators are honest, and the device keeps browser storage private. With Stay unlocked on, the vault key waits there between visits.
 - PostgreSQL provides the statement snapshots and row locks the models assume, and an IndexedDB transaction is atomic.
-- TLC checks small instances: two tabs and four rows for sync, five revokes and five passkeys for revocation. These sizes cover the interleavings behind every bug we know of, but they are not a proof for every size.
+- TLC checks small instances: two tabs and four rows for sync, five revokes and five passkeys for revocation. These sizes reach every failure the broken variants show, but they are not a proof for every size.
 
 ## Not covered
 
@@ -79,7 +79,7 @@ The proofs hold only as far as these assumptions do.
 - A compromised server can serve altered JavaScript, which defeats every property above.
 - Replay within a token's lifetime, and stolen session cookies, as described under sessions.
 - A database restore that reuses seq values; the README's restore step prevents it.
-- `eider users delete`, which removes a user's passkeys and rows on purpose. Integration tests and a race test against PostgreSQL cover it: the user's sessions stop at once, and no append or added passkey racing the delete survives it.
+- `eider users delete`, which removes a user's passkeys and rows on purpose. Integration tests check that the user's sessions stop at once and that later appends, and passkeys whose registration finishes after the delete, are refused. Requests racing the delete rely on the purge's table locks, which nothing checks by machine.
 - Timing and other side channels.
 
 ## Running

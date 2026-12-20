@@ -5,7 +5,7 @@ import type { Snapshot, Vault } from "../vault.ts";
 import { count } from "./format.ts";
 import { Button, Card, Disclosure, Field, Notice } from "./kit.tsx";
 import { useConfirm } from "./useConfirm.tsx";
-import { MONO, ROW, ROW_ACTION, TITLE } from "./style.ts";
+import { INLINE, MONO, ROW, ROW_ACTION, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
 type Step = { kind: "closed" } | { kind: "username" } | { kind: "otp"; username: Username } | { kind: "token" };
@@ -58,7 +58,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
                             value={input}
                             // A pasted full address keeps only the part before the suffix.
                             onChange={(e) => setInput(e.target.value.trim().replace(/@duck\.com$/i, ""))}
-                            error={input && !name ? "Use letters and numbers only." : undefined}
+                            error={input && !name ? "Use letters, numbers and underscores only." : undefined}
                             autoFocus={step.kind === "username"}
                             autoComplete="off"
                             autoCapitalize="none"
@@ -121,7 +121,8 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
     );
 }
 
-// The address is the account's name; DuckDuckGo fixes it, so there is nothing to rename.
+// The address is the account's name; DuckDuckGo fixes it, so there is nothing to rename. Notes hold the
+// user's own reminder and appear only here.
 function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Account; aliases: number }) {
     const { busy, error, run } = useAction();
     const [dialog, confirm] = useConfirm();
@@ -138,6 +139,14 @@ function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Acc
                     {a.archived ? "Unarchive" : "Archive"}
                 </Button>
             </div>
+            <textarea
+                aria-label={`Notes on ${a.username}@duck.com`}
+                placeholder="Notes"
+                rows={1}
+                defaultValue={a.label}
+                onBlur={(e) => e.target.value !== a.label && run(() => vault.save({ account: a.username, set: { label: e.target.value } }))}
+                className={`resize-none field-sizing-content ${INLINE}`}
+            />
             <p className={`${ROW} text-muted`}>
                 <span className="truncate" title={meta}>
                     {meta}

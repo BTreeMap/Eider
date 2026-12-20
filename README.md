@@ -7,10 +7,10 @@ DuckDuckGo gives you private `@duck.com` addresses but no list of them. A few mo
 ## What you get
 
 - Every alias in one searchable list, with the site you gave it to and your notes.
-- Several Duck accounts side by side; each device can default to a different one.
+- Several Duck accounts side by side, each with notes of your own.
 - Passkey unlock, with no password. A device stays unlocked until you lock it.
-- Deactivate and reactivate aliases at DuckDuckGo. Eider asks before every deactivation.
-- Archive for aliases you no longer use: they leave the main list and keep forwarding mail. An archived account stops being offered for new aliases.
+- Deactivate an alias at DuckDuckGo, and reactivate it later.
+- Archive for aliases you no longer use: they leave the main list and keep forwarding mail. Archive an account to stop making new aliases from it.
 - New mail from an alias, through your own mail app.
 - A CSV export of the whole list.
 

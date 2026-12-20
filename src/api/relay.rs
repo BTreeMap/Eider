@@ -63,15 +63,17 @@ fn within_window(ts: u64, now: u64) -> bool {
 
 // A Duck username or alias local part: 1 to 64 bytes of ASCII letters and digits, plus '-' for
 // aliases. Nothing that could change a DuckDuckGo URL survives.
-fn duck_local(s: &str, dash: bool) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || (dash && b == b'-'))
+// DuckDuckGo names: letters and digits plus one extra byte. A username may hold `_` (the rule in
+// DuckDuckGo's browser extension); a generated alias holds `-`.
+const USERNAME_EXTRA: u8 = b'_';
+const ALIAS_EXTRA: u8 = b'-';
+
+fn duck_local(s: &str, extra: u8) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == extra)
 }
 
 fn username(raw: &str) -> Result<&str, ApiError> {
-    duck_local(raw, false)
+    duck_local(raw, USERNAME_EXTRA)
         .then_some(raw)
         .ok_or(ApiError::BadRequest("username"))
 }
@@ -176,7 +178,7 @@ pub async fn status(
         .address
         .strip_suffix("@duck.com")
         .unwrap_or(&req.address);
-    if !duck_local(local, true) {
+    if !duck_local(local, ALIAS_EXTRA) {
         return Err(ApiError::BadRequest("address"));
     }
     let active = app.ddg.set_active(&token, local, active).await?;
@@ -202,14 +204,21 @@ mod proofs {
         let bytes: [u8; 8] = kani::any();
         let len: usize = kani::any();
         kani::assume(len <= 8);
-        let dash: bool = kani::any();
+        let extra = if kani::any() {
+            USERNAME_EXTRA
+        } else {
+            ALIAS_EXTRA
+        };
         if let Ok(s) = std::str::from_utf8(&bytes[..len])
-            && duck_local(s, dash)
+            && duck_local(s, extra)
         {
-            kani::cover!(dash && s.contains('-'), "an accepted alias with a dash");
+            kani::cover!(
+                s.bytes().any(|b| b == extra),
+                "an accepted name with its extra byte"
+            );
             assert!(!s.is_empty());
             for b in s.bytes() {
-                assert!(b.is_ascii_alphanumeric() || (dash && b == b'-'));
+                assert!(b.is_ascii_alphanumeric() || b == extra);
                 assert!(!matches!(
                     b,
                     b'&' | b'=' | b'?' | b'#' | b'/' | b'%' | b'+' | b' ' | b'@'
