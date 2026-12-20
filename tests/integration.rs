@@ -202,62 +202,280 @@ async fn items_append_in_order() {
         rows.iter().all(|r| r.get("seq").is_none()),
         "seq stays server-side"
     );
-    assert_eq!(page["total"], json!(3));
+    assert_eq!(page["more"], json!(false));
+}
+
+// Rows straight into the table, for volume; the app appends through items::append only.
+async fn seed(h: &Harness, user: Uuid, n: i32, bytes: i32) {
+    sqlx::query(
+        "INSERT INTO items (user_id, ciphertext)
+         SELECT $1, decode(repeat('01', $3), 'hex') FROM generate_series(1, $2)",
+    )
+    .bind(user)
+    .bind(n)
+    .bind(bytes)
+    .execute(&h.app.db)
+    .await
+    .unwrap();
+}
+
+// Pages through from `cursor` until a page says no more; returns each page's row count and the
+// last cursor.
+async fn pages(h: &Harness, cookie: &str, mut cursor: Option<String>) -> (Vec<usize>, String) {
+    let mut sizes = Vec::new();
+    loop {
+        let uri = cursor.map_or("/api/v1/items".to_owned(), |c| {
+            format!("/api/v1/items?cursor={c}")
+        });
+        let (s, page) = h.call("GET", &uri, Some(cookie), None).await;
+        assert_eq!(s, StatusCode::OK);
+        sizes.push(page["items"].as_array().unwrap().len());
+        cursor = Some(page["cursor"].as_str().unwrap().to_owned());
+        if page["more"] == json!(false) {
+            return (sizes, cursor.unwrap());
+        }
+        assert_eq!(page["more"], json!(true));
+    }
 }
 
 #[tokio::test]
-async fn items_sync_pages_and_total() {
+async fn items_sync_pages() {
     let h = Harness::new().await;
-    let (_, cookie) = h.member().await;
-    let (_, other) = h.member().await;
-    for _ in 0..450 {
-        let body = json!({"ciphertext": "AQID"});
-        assert_eq!(
-            h.call("POST", "/api/v1/items", Some(&cookie), Some(body))
-                .await
-                .0,
-            StatusCode::NO_CONTENT
-        );
-    }
-    h.call(
-        "POST",
-        "/api/v1/items",
-        Some(&other),
-        Some(json!({"ciphertext": "AQID"})),
-    )
-    .await;
+    let (user, cookie) = h.member().await;
+    let (other, _) = h.member().await;
+    seed(&h, user, 1000, 1).await;
+    seed(&h, other, 1, 1).await;
+    seed(&h, user, 1000, 1).await;
+    let (sizes, cursor) = pages(&h, &cookie, None).await;
+    assert_eq!(sizes, [1000, 1000], "a full last page says no more");
 
-    let mut uri = "/api/v1/items".to_owned();
-    let mut seen = 0;
-    let cursor = loop {
-        let (s, page) = h.call("GET", &uri, Some(&cookie), None).await;
-        assert_eq!(s, StatusCode::OK);
-        seen += page["items"].as_array().unwrap().len();
-        let cursor = page["cursor"].as_str().unwrap().to_owned();
-        if let Some(total) = page.get("total") {
-            assert_eq!(total, &json!(450));
-            break cursor;
-        }
-        uri = format!("/api/v1/items?cursor={cursor}");
-    };
-    assert_eq!(seen, 450);
-
-    let (_, page) = h
-        .call(
-            "GET",
-            &format!("/api/v1/items?cursor={cursor}"),
-            Some(&cookie),
-            None,
-        )
-        .await;
-    assert_eq!(page["items"], json!([]));
-    assert_eq!(page["cursor"], json!(cursor));
-    assert_eq!(page["total"], json!(450));
-
+    let (sizes, again) = pages(&h, &cookie, Some(cursor.clone())).await;
+    assert_eq!(
+        (sizes, &again),
+        (vec![0], &cursor),
+        "nothing new keeps the cursor"
+    );
+    let body = json!({"ciphertext": "AQID"});
     let (s, _) = h
+        .call("POST", "/api/v1/items", Some(&cookie), Some(body))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(pages(&h, &cookie, Some(cursor)).await.0, [1]);
+
+    let (s, body) = h
         .call("GET", "/api/v1/items?cursor=forged", Some(&cookie), None)
         .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        (s, &body["error"]),
+        (StatusCode::BAD_REQUEST, &json!("cursor"))
+    );
+}
+
+#[tokio::test]
+async fn items_page_stops_at_a_mebibyte() {
+    let h = Harness::new().await;
+    let (user, cookie) = h.member().await;
+    seed(&h, user, 40, 32 * 1024).await;
+    assert_eq!(pages(&h, &cookie, None).await.0, [32, 8]);
+
+    let row = |n: usize| Some(json!({ "ciphertext": URL_SAFE_NO_PAD.encode(vec![1u8; n]) }));
+    let (s, _) = h
+        .call("POST", "/api/v1/items", Some(&cookie), row(32 * 1024))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, body) = h
+        .call("POST", "/api/v1/items", Some(&cookie), row(32 * 1024 + 1))
+        .await;
+    assert_eq!(
+        (s, &body["error"]),
+        (StatusCode::BAD_REQUEST, &json!("ciphertext"))
+    );
+}
+
+// A restore from an older backup loses the rows a device already has; the page refuses its cursor,
+// and the device downloads the vault again. A cursor of another user's row is refused the same way.
+#[tokio::test]
+async fn items_refuse_a_cursor_whose_row_is_gone() {
+    let h = Harness::new().await;
+    let (user, cookie) = h.member().await;
+    let (_, other) = h.member().await;
+    seed(&h, user, 3, 1).await;
+    let (_, cursor) = pages(&h, &cookie, None).await;
+    let uri = format!("/api/v1/items?cursor={cursor}");
+    let (s, body) = h.call("GET", &uri, Some(&other), None).await;
+    assert_eq!(
+        (s, &body["error"]),
+        (StatusCode::BAD_REQUEST, &json!("cursor"))
+    );
+
+    let mut tx = h.app.db.begin().await.unwrap();
+    sqlx::query("SELECT set_config('eider.purge', $1, true)")
+        .bind(user.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM items WHERE user_id = $1 AND seq = (SELECT max(seq) FROM items WHERE user_id = $1)")
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (s, body) = h.call("GET", &uri, Some(&cookie), None).await;
+    assert_eq!(
+        (s, &body["error"]),
+        (StatusCode::BAD_REQUEST, &json!("cursor"))
+    );
+    assert_eq!(pages(&h, &cookie, None).await.0, [2]);
+}
+
+// Waits until `user`'s append lock has a waiter.
+async fn lock_waited(db: &PgPool, user: Uuid) {
+    for _ in 0..500 {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+                            AND ((classid::bigint << 32) | objid::bigint) = uuid_hash_extended($1, 0))",
+        )
+        .bind(user)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if waiting {
+            return;
+        }
+        sqlx::query("SELECT pg_sleep(0.01)")
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    panic!("no append waited on the lock");
+}
+
+async fn seqs_after(db: &PgPool, user: Uuid, after: i64) -> Vec<i64> {
+    match eider::db::items::page(db, UserId::for_tests(user), after, 7, i64::MAX)
+        .await
+        .unwrap()
+    {
+        eider::db::items::Page::Rows { items, .. } => items.iter().map(|i| i.seq).collect(),
+        _ => panic!("page refused"),
+    }
+}
+
+// seq is drawn at insert and a row shows at commit. A plain insert can therefore show after a later
+// seq, behind a cursor that already passed it. append draws its seq only once the earlier append has
+// committed, so that cannot happen.
+#[tokio::test]
+async fn appends_show_in_seq_order() {
+    use eider::db::items::append;
+    let h = Harness::new().await;
+    let db = &h.app.db;
+    let (user, _) = h.member().await;
+    let id = UserId::for_tests(user);
+    let plain = "INSERT INTO items (user_id, ciphertext) VALUES ($1, '\\x01')";
+
+    let mut slow = db.begin().await.unwrap();
+    sqlx::query(plain)
+        .bind(user)
+        .execute(&mut *slow)
+        .await
+        .unwrap();
+    sqlx::query(plain).bind(user).execute(db).await.unwrap();
+    let seen = seqs_after(db, user, 0).await;
+    slow.commit().await.unwrap();
+    assert_eq!(
+        seqs_after(db, user, seen[0]).await,
+        [] as [i64; 0],
+        "the earlier row is behind the cursor"
+    );
+    assert_eq!(seqs_after(db, user, 0).await.len(), 2);
+
+    let cursor = *seqs_after(db, user, 0).await.last().unwrap();
+    let mut slow = db.begin().await.unwrap();
+    assert!(append(&mut *slow, id, b"\x01").await.unwrap());
+    let fast = tokio::spawn({
+        let db = db.clone();
+        async move { append(&db, id, b"\x02").await.unwrap() }
+    });
+    lock_waited(db, user).await;
+    assert_eq!(seqs_after(db, user, cursor).await, [] as [i64; 0]);
+    slow.commit().await.unwrap();
+    assert!(fast.await.unwrap());
+    let after: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT ciphertext FROM items WHERE user_id = $1 AND seq > $2 ORDER BY seq",
+    )
+    .bind(user)
+    .bind(cursor)
+    .fetch_all(db)
+    .await
+    .unwrap();
+    assert_eq!(
+        after,
+        [b"\x01", b"\x02"],
+        "the waiting append drew the later seq"
+    );
+}
+
+async fn catch_up(db: &PgPool, user: Uuid, seen: &mut Vec<i64>, cursor: &mut i64) {
+    loop {
+        let page = seqs_after(db, user, *cursor).await;
+        let Some(&last) = page.last() else { return };
+        seen.extend(page);
+        *cursor = last;
+    }
+}
+
+// Writers append to one user, some holding their transaction open, while a reader pages with a small
+// limit. The reader must end with every row exactly once, in seq order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_appends_leave_no_gaps() {
+    use eider::db::items::append;
+    let h = Harness::new().await;
+    let db = h.app.db.clone();
+    let (user, _) = h.member().await;
+    let id = UserId::for_tests(user);
+    let cache: i64 = sqlx::query_scalar(
+        "SELECT seqcache FROM pg_sequence WHERE seqrelid = pg_get_serial_sequence('items', 'seq')::regclass",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(cache, 1, "seq must be drawn in order");
+
+    let writers: Vec<_> = (0..8)
+        .map(|w| {
+            let db = db.clone();
+            tokio::spawn(async move {
+                for i in 0..40 {
+                    if (w + i) % 2 == 0 {
+                        assert!(append(&db, id, b"\x01").await.unwrap());
+                    } else {
+                        let mut tx = db.begin().await.unwrap();
+                        assert!(append(&mut *tx, id, b"\x01").await.unwrap());
+                        sqlx::query("SELECT pg_sleep($1)")
+                            .bind(f64::from((w * 7 + i) % 4) / 1000.0)
+                            .execute(&mut *tx)
+                            .await
+                            .unwrap();
+                        tx.commit().await.unwrap();
+                    }
+                }
+            })
+        })
+        .collect();
+    let (mut seen, mut cursor) = (Vec::new(), 0);
+    while !writers.iter().all(|w| w.is_finished()) {
+        catch_up(&db, user, &mut seen, &mut cursor).await;
+    }
+    for w in writers {
+        w.await.unwrap();
+    }
+    catch_up(&db, user, &mut seen, &mut cursor).await;
+    let all: Vec<i64> = sqlx::query_scalar("SELECT seq FROM items WHERE user_id = $1 ORDER BY seq")
+        .bind(user)
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 320);
+    assert_eq!(seen, all, "every row once, in order");
 }
 
 #[tokio::test]
@@ -620,23 +838,6 @@ async fn concurrent_revokes_keep_one_passkey() {
 }
 
 #[tokio::test]
-async fn items_full_page_is_last() {
-    let h = Harness::new().await;
-    let (user, cookie) = h.member().await;
-    sqlx::query(
-        "INSERT INTO items (user_id, ciphertext)
-         SELECT $1, '\\x01' FROM generate_series(1, 200)",
-    )
-    .bind(user)
-    .execute(&h.app.db)
-    .await
-    .unwrap();
-    let (_, page) = h.call("GET", "/api/v1/items", Some(&cookie), None).await;
-    assert_eq!(page["items"].as_array().unwrap().len(), 200);
-    assert_eq!(page["total"], json!(200));
-}
-
-#[tokio::test]
 async fn passkey_changes_need_fresh_session() {
     let h = Harness::new().await;
     let (user, fresh) = h.user();
@@ -834,7 +1035,10 @@ async fn deleting_a_user_removes_its_rows_and_sessions() {
         assert_eq!(s, StatusCode::UNAUTHORIZED, "{method} {uri}");
     }
     let (s, page) = h.call("GET", "/api/v1/items", Some(&other), None).await;
-    assert_eq!((s, &page["total"]), (StatusCode::OK, &json!(1)));
+    assert_eq!(
+        (s, page["items"].as_array().unwrap().len()),
+        (StatusCode::OK, 1)
+    );
 
     // A passkey added by a registration started before the delete is refused; a new user is not.
     use eider::auth::Enroll;

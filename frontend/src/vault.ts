@@ -4,7 +4,7 @@ import { clearRecent } from "./local.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
 import { CursorRejected, Mirror, volatile, type Page } from "./lib/sync.ts";
-import { emptyLog, fold, iv, overlay, parsePatch, view, type Account, type Alias, type Log, type Patch, type Row, type State, type Username } from "./lib/vault.ts";
+import { Folded, iv, parsePatch, type Account, type Alias, type Log, type Patch, type Row, type State, type Username } from "./lib/vault.ts";
 
 export interface Keys {
     userId: string;
@@ -13,9 +13,11 @@ export interface Keys {
     wrappedDek: Uint8Array<ArrayBuffer>;
 }
 
+// What the screens read. Each emit makes a new snapshot; lists and items that did not change keep their objects.
 export interface Snapshot {
     accounts: ReadonlyMap<Username, Account>; // as they joined
     aliases: readonly Alias[]; // newest first
+    counts: ReadonlyMap<Username, number>; // aliases per account
     pending: number;
     error: string | null;
 }
@@ -27,24 +29,29 @@ const fetchPage = (cursor: string | null) =>
 
 // What the user sees: the server rows folded in order, then rows posted since the last sync began, then the outbox.
 // With keep on, the fold is stored on this device; off, it lives in memory and each open downloads the vault.
+// The view is rebuilt only when something it shows changed (stale); posting a save or a failed request does not.
 export class Vault {
     readonly keys: Keys;
     private readonly db: IDBDatabase;
     private readonly mirror: Mirror<Log, Log>;
-    private base = emptyLog();
+    private readonly base = new Folded();
     private sent: (Patch | null)[] = [];
     private outbox = new Map<number, Patch | null>();
-    private state: State = view(emptyLog());
+    private stale = true;
+    private state: State = this.base.view();
     private error: string | null = null;
     private flushing: Promise<void> = Promise.resolve();
     private listeners = new Set<() => void>();
-    private snapshot: Snapshot = { accounts: new Map(), aliases: [], pending: 0, error: null };
+    private snapshot: Snapshot = { ...this.state, pending: 0, error: null };
 
     private constructor(keys: Keys, db: IDBDatabase, keep: boolean) {
         this.keys = keys;
         this.db = db;
         this.mirror = new Mirror(keep ? idb.replica(db) : volatile(), {
-            replace: (state) => void (this.base = state ?? emptyLog()),
+            replace: (state) => {
+                this.base.replace(state);
+                this.stale = true;
+            },
             fold: (rows, at) => this.absorb(rows, at),
         });
     }
@@ -59,6 +66,7 @@ export class Vault {
         const entries = await idb.outbox.entries(db);
         const bodies = await Promise.all([...entries.values()].map((row) => v.decrypt(row)));
         [...entries.keys()].forEach((key, i) => v.outbox.set(key, bodies[i]));
+        v.stale = true;
         v.emit();
         // An ended session ends the open; other failures (offline) still show the stored vault.
         await v.sync().catch((e) => {
@@ -97,7 +105,10 @@ export class Vault {
     async sync(): Promise<void> {
         const sent = this.sent.length;
         await this.mirror.sync(fetchPage);
-        this.sent.splice(0, sent);
+        if (sent) {
+            this.sent.splice(0, sent);
+            this.stale = true;
+        }
         this.error = null;
         this.emit();
     }
@@ -107,6 +118,7 @@ export class Vault {
         const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId), JSON.stringify(patch));
         const key = await idb.outbox.add(this.db, { ciphertext: encode(ct) });
         this.outbox.set(key, patch);
+        this.stale = true;
         this.emit();
         void this.flush();
     }
@@ -130,7 +142,9 @@ export class Vault {
         if (entries.size) await this.sync();
     }
 
+    // The overlay applies sent, then the outbox: moving the outbox's first save to the end of sent changes nothing.
     private posted(key: number, patch: Patch | null) {
+        if (this.outbox.keys().next().value !== key) this.stale = true;
         this.outbox.delete(key);
         this.sent.push(patch);
     }
@@ -146,7 +160,9 @@ export class Vault {
     // Decrypts in parallel, applies in server order.
     private async absorb(rows: readonly Row[], at: number): Promise<Log> {
         const patches = await Promise.all(rows.map((r) => this.decrypt(r)));
-        return fold(this.base, rows.map((r, i) => [iv(r), patches[i]] as const), at);
+        const changed = this.base.fold(rows.map((r, i) => [iv(r), patches[i]] as const), at);
+        if (changed.accounts.size || changed.aliases.size) this.stale = true;
+        return changed;
     }
 
     private fail(e: unknown) {
@@ -155,13 +171,9 @@ export class Vault {
     }
 
     private emit() {
-        this.state = view(overlay(this.base, [...this.sent, ...this.outbox.values()]));
-        this.snapshot = {
-            accounts: this.state.accounts,
-            aliases: this.state.aliases,
-            pending: this.outbox.size,
-            error: this.error,
-        };
+        if (this.stale) this.state = this.base.view([...this.sent, ...this.outbox.values()]);
+        this.stale = false;
+        this.snapshot = { ...this.state, pending: this.outbox.size, error: this.error };
         for (const l of this.listeners) l();
     }
 }

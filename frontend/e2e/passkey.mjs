@@ -45,7 +45,7 @@ const toggle = async (from, to, answer) => {
     await synced();
 };
 // How many rows the server holds for this user (one page holds them all here).
-const rows = () => page.evaluate(async () => (await (await fetch("/api/v1/items")).json()).total);
+const rows = () => page.evaluate(async () => (await (await fetch("/api/v1/items")).json()).items.length);
 
 // What this browser stores: every database name, and how many accounts the vault's fold holds.
 const stored = () =>

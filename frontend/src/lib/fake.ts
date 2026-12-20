@@ -1,4 +1,4 @@
-// Test doubles for sync: a server with out-of-order commits, an in-memory replica, tabs.
+// Test doubles for sync: the items table, an in-memory replica, tabs.
 import assert from "node:assert/strict";
 import { CursorRejected, Mirror, type Fetch, type Head, type Page, type Replica, type Sink } from "./sync.ts";
 import type { Row } from "./vault.ts";
@@ -7,54 +7,67 @@ export const row = (seq: number): Row => ({ ciphertext: String(seq) });
 export const seqs = (rows: readonly Row[]) => rows.map((r) => Number(r.ciphertext));
 export const sorted = (s: Iterable<number>) => [...s].sort((a, b) => a - b);
 
-// seq is allocated at insert and visible at commit, so visibility can run out of seq order.
+// One user's rows. append's lock means one insert in flight at a time, so rows commit in seq order; an insert can
+// roll back and leave its seq unused. A restore goes back to the rows up to some seq, and seq values are never drawn
+// again. A page holds at most `limit` rows and at least one when any follow; `cut` can end it sooner, as the byte
+// budget does.
 export class Server {
     private next = 1;
-    readonly pending = new Set<number>();
+    private key = 0;
+    pending: number | null = null;
     readonly committed = new Set<number>();
     limit: number;
+    cut: (most: number) => number;
 
-    constructor(limit = 2) {
+    constructor(limit = 2, cut = (most: number) => most) {
         this.limit = limit;
+        this.cut = cut;
     }
 
     insert(): number {
-        this.pending.add(this.next);
-        return this.next++;
+        assert.equal(this.pending, null, "one insert at a time");
+        this.pending = this.next++;
+        return this.pending;
     }
 
-    commit(seq: number) {
-        assert.ok(this.pending.delete(seq));
-        this.committed.add(seq);
+    commit() {
+        assert.notEqual(this.pending, null);
+        this.committed.add(this.pending!);
+        this.pending = null;
+    }
+
+    rollback() {
+        this.pending = null;
     }
 
     add(n: number) {
-        for (let i = 0; i < n; i++) this.commit(this.insert());
+        for (let i = 0; i < n; i++) {
+            this.insert();
+            this.commit();
+        }
     }
 
-    // A new server secret: every cursor signed before it is rejected.
+    restore(upTo: number) {
+        for (const s of this.committed) if (s > upTo) this.committed.delete(s);
+        this.pending = null;
+    }
+
+    // A new server secret: every cursor signed before it is refused.
     rotate() {
         this.key++;
     }
-
-    private key = 0;
 
     page(cursor: string | null): Page & { snap: number[] } {
         let from = 0;
         if (cursor !== null) {
             const [key, seq] = cursor.split(".").map(Number);
-            if (key !== this.key) throw new CursorRejected();
+            if (key !== this.key || (seq !== 0 && !this.committed.has(seq))) throw new CursorRejected();
             from = seq;
         }
         const after = sorted(this.committed).filter((s) => s > from);
-        const items = after.slice(0, this.limit);
-        const last = after.length <= this.limit;
-        return {
-            items: items.map(row),
-            cursor: `${this.key}.${items.at(-1) ?? from}`,
-            total: last ? this.committed.size : undefined,
-            snap: sorted(this.committed),
-        };
+        const n = after.length && Math.max(1, this.cut(Math.min(this.limit, after.length)));
+        const items = after.slice(0, n);
+        return { items: items.map(row), cursor: `${this.key}.${items.at(-1) ?? from}`, more: n < after.length, snap: sorted(this.committed) };
     }
 }
 
@@ -104,7 +117,7 @@ export class Tab {
             this.fetches++;
             await delay();
             const { snap, ...page } = server.page(cursor);
-            if (page.total !== undefined) this.snap = snap;
+            if (!page.more) this.snap = snap;
             await delay();
             return page;
         };
@@ -126,11 +139,12 @@ export function rng(seed: number) {
     };
 }
 
-// Two tabs on one replica (one handle each) race a writer and reloads; every sync must show its snapshot.
+// Two tabs on one replica (one handle each) race a writer, rollbacks, restores, secret changes, short pages and
+// reloads; every sync must show its snapshot.
 export async function randomSchedules(seeds: number, replicas: (seed: number) => Promise<[Replica<Row[], Row[]>, Replica<Row[], Row[]>]>) {
     for (let seed = 1; seed <= seeds; seed++) {
         const rand = rng(seed);
-        const server = new Server(1 + Math.floor(rand() * 3));
+        const server = new Server(1 + Math.floor(rand() * 3), (most) => 1 + Math.floor(rand() * most));
         const handles = await replicas(seed);
         const delay = async () => {
             for (let i = Math.floor(rand() * 4); i > 0; i--) await new Promise((r) => setImmediate(r));
@@ -139,13 +153,15 @@ export async function randomSchedules(seeds: number, replicas: (seed: number) =>
         const writer = (async () => {
             for (let i = 0; i < 12; i++) {
                 const r = rand();
-                if (r < 0.5) server.insert();
-                else if (server.pending.size) server.commit([...server.pending][Math.floor(rand() * server.pending.size)]);
+                if (server.pending === null) server.insert();
+                else if (r < 0.8) server.commit();
+                else server.rollback();
+                if (rand() < 0.05) server.restore(Math.floor(rand() * (Math.max(0, ...server.committed) + 1)));
                 if (rand() < 0.1) tabs[0] = new Tab(handles[0], server, delay); // reload
                 if (rand() < 0.05) server.rotate();
                 await delay();
             }
-            for (const s of [...server.pending]) server.commit(s);
+            if (server.pending !== null) server.commit();
         })();
         const runs = tabs.map(async (_, i) => {
             for (let round = 0; round < 4; round++) {

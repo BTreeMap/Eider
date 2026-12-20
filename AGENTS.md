@@ -36,19 +36,22 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 
 - Live deployments exist. Never edit applied migration (checksum stops boot); schema change = new numbered migration. Every other persistent change keeps old data readable.
 - Persistent formats: schema; `Patch` JSON and fold rules; padding, AAD; PRF salt, HKDF info, AES-KW; stored `Passkey` JSON (fixtures `src/db/fixtures/`); rpId; IndexedDB db `eider`, store `keys`, record `unlocked`.
-- Device database `eider-vault-<userId>` disposable, never migrated: `accounts`, `aliases` (one `Entry` per item: fields, IVs of its rows, `first` = server position of its first row; load sorts by it), `meta` (head plus `SCHEMA`), `outbox`. Fold rebuilt from server when missing or built from other field set. Layout change = new database name. Open runs `idb.tidy`: browser keeps one vault, every other Eider database deleted.
+- Device database `eider-vault-v2-<userId>` disposable, never migrated: `accounts`, `aliases` (one `Entry` per item: fields, set of its rows' IVs, `first` = server position of its first row; stores indexed by `first`, load reads index order, no sort), `meta` (head plus `SCHEMA`), `outbox`. Fold rebuilt from server when missing or built from other field set. Layout change = new database name (bump `v2`). Open runs `idb.tidy`: browser keeps one vault, every other Eider database deleted.
 - Rows append-only. Triggers forbid UPDATE, DELETE, TRUNCATE on `items`; DELETE, TRUNCATE on `credentials`. Only exception: `users::purge` sets `eider.purge` = user id for its transaction; trigger then allows DELETE of that user's rows. Purge first locks `items`, `credentials` SHARE, so racing append or added passkey waits, then finds no passkey. Nothing else sets `eider.purge`.
 - Save = append one `Patch`: `{"alias"|"account": id, "set": {changed fields}}`, changed fields only. Known account signed in again: send fresh credentials only (`signIn`).
 - Fold (`fold`, `apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored.
+- `Folded` keeps display lists (`Shelf`) in step with fold: k rows O(k); view O(pending) plus one copy of alias list; alias counts per account kept, not counted. Change replaces `Entry`, never edits it (only `ivs` grows in place); display object made once per entry, so unchanged item keeps its object and memo rows skip redraw. Item completing after later ones joined rebuilds shelf; pending save completing server item shows at its first row. `vault.test.ts` checks shelves against plain rebuild on random rows. `Vault` rebuilds view only when base, sent or outbox content changed.
 - Fields never removed or retyped. Any new use of field must read every stored value right.
 - Row applies once: item keeps IVs of its rows, repeated IV changes nothing (`apply`). Retries and replays change nothing.
-- Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Failed commit: next sync reloads. Rejected cursor (400 `cursor`) or count mismatch = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
-- `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). README restore step moves `seq` past old values so clients reset; keep it valid.
+- One user's rows commit in seq order: `items::append` draws seq under per-user `pg_advisory_xact_lock`, held to commit. Sync rests on it: no row lands behind cursor, so page needs no count. Every insert into `items` goes through `append`; seq sequence stays CACHE 1.
+- Page = one statement: passkey check, cursor check, rows (`items::page`). `limit + 1` rows say `more`. Ends at `PAGE_ROWS` (1000) or once `PAGE_BYTES` (1 MiB) came before next row; first row always fits; cut row's ciphertext never read.
+- Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Empty page with same cursor writes nothing. Failed commit: next sync reloads. Refused cursor (400 `cursor`: secret changed, or cursor's row gone after restore) = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
+- `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). README restore step moves `seq` past old values, so no new row takes number a device saw; keep it valid.
 
 ## 3. Server keeps no session or request state
 
 - Ceremonies, sessions, cursors, invites = signed tokens (`token.rs`): base64url(json ‖ 16-byte keyed BLAKE3 MAC), one key per purpose, optional expiry.
-- Session issued only right after passkey assertion, never refreshed; carries `iat`; cookie HttpOnly, SameSite=Strict, 30 days. Counts only while its user has active passkey (`signed_in`); append checks same in its statement.
+- Session issued only right after passkey assertion, never refreshed; carries `iat`; cookie HttpOnly, SameSite=Strict, 30 days. Counts only while its user has active passkey: `Session` checks per request (`signed_in`); item routes take `SessionCookie` and their one statement checks (`items::page`, `items::append`), so page and save = one query each.
 - Add or revoke passkey needs session younger than `FRESH_TTL` (2 min, `FreshSession`). Reauth = ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps current session. One active passkey always remains. Prompt and ceremony token share `CEREMONY_TTL` (30 s).
 - Registration ceremony carries `Enroll`: new user (invite) or added passkey. Added passkey inserted only while user still has active passkey (`credentials::insert`).
 - Signature counters irrelevant (synced passkeys report 0). Never store, never check.
@@ -57,7 +60,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 
 ## 4. Authority lives in types
 
-- `UserId` built only in `auth`; vault queries take `UserId`. `Asserted` built only by `verify_login`/`verify_registration`; cookie only via `issue_session(&Asserted)`. No new constructors outside `auth`; test-only ones behind `integration` feature.
+- `UserId` built only in `auth`; vault queries take `UserId`. `SessionCookie` = cookie alone, unchecked: only for handlers whose statement requires active passkey. `Asserted` built only by `verify_login`/`verify_registration`; cookie only via `issue_session(&Asserted)`. No new constructors outside `auth`; test-only ones behind `integration` feature.
 - Invalid states unrepresentable. `Address`, `Username` branded, built only via `address()`, `username()`. Username = `[a-z0-9_]` (DuckDuckGo extension's rule), alias local part = `[a-z0-9-]`; server checks same (`duck_local`).
 
 ## 5. Claims that matter are machine-checked
@@ -73,6 +76,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Comments rare: only what code cannot say. No doc comments restating names. Files small, single-purpose.
 - Dependencies latest stable. Official actions pinned to `v{major}`.
 - `frontend/src/lib/` = pure core: imports nothing outside itself (npm fine), `.ts` extensions, runs under `node --test`.
+- Hot paths at their bound. Server: page O(limit + log rows), save O(log rows), one query each. Client: per update O(changed) beyond one copy of alias list; never O(aliases × anything). Search: lowercased haystack per alias object; query holding last one searches last hits only (`searcher`).
 - Every query uses index: `credentials` PK `id` (unique across users, per WebAuthn), `credentials_user`, `items` PK (`user_id`, `seq`). New query: EXPLAIN on seeded data (20k users, 400k rows) must show index use; new index only if plan needs one.
 - Image = `scratch` plus static musl `/eider` plus CA bundle, one layer, uid 65532, read-only, no capabilities. Keep musl even though arm64 build is non-PIE (Rust aarch64 musl lacks static-pie). New runtime file only if binary cannot run without it.
 
@@ -103,6 +107,8 @@ Behavior:
 - Status tag = alias `active`, DuckDuckGo's last answer, static. Set only by New alias (`true`), deactivate, reactivate. Power icon toggles; hidden when alias not on account.
 - Confirm via `useConfirm`: one modal `<dialog>`; Escape, backdrop, Cancel = no. Asks before archiving ("Don't ask again" turns off switch `archive`), deactivating, revoking passkey. Destructive ask (deactivate, revoke): `danger` tone, focus starts on Cancel, always asks, never skippable. Undo actions (unarchive, reactivate) never ask. No native `confirm()`.
 - Opinionated behavior = per-device preference with control in Settings "This device"; never synced, never vault data. `local.ts` keys: `stay`, `prompt`, `sites`, `archive` (on unless "off"); `returning` (prompt on load, not after Lock; dismissed prompt leaves button, no error); `account.<userId>` (last used here); `pin.<userId>` (fixed default; use then not remembered); `recent` (Recent list, `lib/recent.ts`: last 3 addresses made here, one user; open drops another user's).
+- Free text capped (`MAX`, via `maxLength`): Site and account notes (`label`) 256, alias notes 4096. Server cap `MAX_CIPHERTEXT_LEN` 32 KiB fits largest row UI can make (every field at cap, every character escaped to 6 bytes); `vault.test.ts` pins it. Raise a cap = check that test.
+- Fields on cards uncontrolled; synced value replaces shown one unless field has focus (`useSynced`).
 - Site check (switch `sites`, default on): Site must be what browser accepts as host of `https://<site>/` (`webAddress`). Pasted link keeps host; stored as typed, lowercased, never parser's rewrite (no punycode). Only edits made on this device checked, on blur or New alias, never while typing; synced values shown as is. Empty allowed. Off = free text, no cleanup.
 - Write from alias: DuckDuckGo relay address `recipient_at_domain_alias@duck.com` (`replyAddress`) via `mailto()`. Mail must leave from account's forwarding inbox; say so.
 

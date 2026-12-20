@@ -43,13 +43,15 @@ Only tokens and passphrases are sealed. Duck usernames, alias addresses and stat
 
 ### Sync
 
-`tla/Sync.tla` models the server's page query, rows that commit out of sequence order, and two browser tabs sharing one IndexedDB replica. Either tab can crash, or have a request or transaction fail, at any step. TLC checks that every successful sync leaves the tab's state folded from exactly the server's rows, in sequence order, and that the replica never folds a row twice.
+`tla/Sync.tla` models the server's page query, the rows behind it, and two browser tabs sharing one IndexedDB replica. Inserts can roll back, and the database can go back to an older backup. Either tab can crash, or have a request or transaction fail, at any step. TLC checks that every successful sync leaves the tab's state folded from exactly the server's rows, in sequence order, and that the replica never folds a row twice.
 
-The client writes a page's fold and its cursor in one transaction that commits only if no other tab has written since. Both halves matter. With fold and cursor in separate transactions, a reload between the two counts a page twice; if a row also commits behind the cursor, the extra page and the missing row cancel out in the row count, and sync reports success with a wrong vault. Without the check, two tabs can fold the same page into the replica. `SyncNonAtomic.cfg` and `SyncNoCas.cfg` show the two failures.
+Four mechanisms make that hold, and each has a broken variant that fails without it. A user's rows commit in sequence order, because append takes a per-user lock before it draws a sequence number and holds it until commit; without the lock, a row can commit behind a tab's cursor and the tab never fetches it (`SyncNoLock.cfg`). The page refuses a cursor whose row is gone, so after a restore the tab downloads the vault again instead of keeping rows the server lost (`SyncNoCursorCheck.cfg`). The client writes a page's fold and its cursor in one transaction; split in two, a reload between them folds a page twice (`SyncNonAtomic.cfg`). That transaction commits only if no other tab has written since; without the check, two tabs can fold the same page into the replica (`SyncNoCas.cfg`).
 
-The server may also reject a tab's cursor at any fetch, as it does after `EIDER_SERVER_SECRET` changes; the tab then resets once, like after a count mismatch. The model treats the writer of server rows as abstract. It does not cover how the browser posts its own edits, and it assumes seq values are never reused.
+A page can also end early, as the byte budget makes it, and the server may refuse a tab's cursor at any fetch, as it does after `EIDER_SERVER_SECRET` changes; the tab then resets once. The model treats the writer of server rows as abstract. It does not cover how the browser posts its own edits, and it assumes seq values are never drawn twice.
 
-`frontend/src/lib/sync.test.ts` and `frontend/src/idb.test.ts` replay the model's scenarios against the real client, over an in-memory replica and over IndexedDB, with seeded random schedules of two tabs, reloads and late commits.
+The ordering itself rests on PostgreSQL, which no model checks. Integration tests do: `appends_show_in_seq_order` shows a plain insert landing behind a cursor where append cannot, and `concurrent_appends_leave_no_gaps` runs eight writers against a reader paging seven rows at a time. Without the lock, that reader misses rows on every run.
+
+`frontend/src/lib/sync.test.ts` and `frontend/src/idb.test.ts` replay the model's scenarios against the real client, over an in-memory replica and over IndexedDB, with seeded random schedules of two tabs, reloads, rollbacks, restores and short pages.
 
 ### Small functions
 
@@ -70,8 +72,8 @@ The proofs hold only as far as these assumptions do.
 - The primitives behave as ideal: AES-GCM, AES-KW, HKDF-SHA256, X25519 within HPKE, keyed BLAKE3 and WebAuthn signatures. ProVerif treats them as black boxes.
 - The libraries implement them correctly: webauthn-rs, hpke and blake3 on the server, WebCrypto and @hpke/core in the browser.
 - The browser, the JavaScript it runs and the authenticators are honest, and the device keeps browser storage private. With Stay unlocked on, the vault key and a readable copy of the list wait there between visits.
-- PostgreSQL provides the statement snapshots and row locks the models assume, and an IndexedDB transaction is atomic.
-- TLC checks small instances: two tabs and four rows for sync, five revokes and five passkeys for revocation. These sizes reach every failure the broken variants show, but they are not a proof for every size.
+- PostgreSQL provides the statement snapshots and row locks the models assume, releases a transaction's advisory lock only once its commit is visible, and draws seq values in order (the sequence keeps CACHE 1). An IndexedDB transaction is atomic.
+- TLC checks small instances: two tabs and five rows for sync, five revokes and five passkeys for revocation. These sizes reach every failure the broken variants show, but they are not a proof for every size.
 
 ## Not covered
 

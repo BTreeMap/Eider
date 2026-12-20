@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { ddg } from "../relay.ts";
-import { signIn, username, type Account, type Username } from "../lib/vault.ts";
+import { MAX, signIn, username, type Account, type Username } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { count } from "./format.ts";
 import { Button, Card, Disclosure, Field, Notice } from "./kit.tsx";
 import { useConfirm } from "./useConfirm.tsx";
 import { INLINE, MONO, ROW, ROW_ACTION, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
+import { useSynced } from "./useSynced.ts";
 
 type Step = { kind: "closed" } | { kind: "username" } | { kind: "otp"; username: Username } | { kind: "token" };
 
@@ -37,7 +38,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
         <ul className="grid grid-cols-1 gap-3">
             {accounts.map((a) => (
                 <li key={a.username}>
-                    <AccountRow vault={vault} account={a} aliases={snap.aliases.filter((x) => x.account === a.username).length} />
+                    <AccountRow vault={vault} account={a} aliases={snap.counts.get(a.username) ?? 0} />
                 </li>
             ))}
         </ul>
@@ -123,8 +124,9 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
 
 // The address is the account's name; DuckDuckGo fixes it, so there is nothing to rename. Notes hold the
 // user's own reminder and appear only here.
-function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Account; aliases: number }) {
+const AccountRow = memo(function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Account; aliases: number }) {
     const { busy, error, run } = useAction();
+    const notes = useSynced<HTMLTextAreaElement>(a.label);
     const [dialog, confirm] = useConfirm();
     const meta = [count(aliases, "alias", "aliases"), a.email && `forwards to ${a.email}`].filter(Boolean).join(" · ");
     const archive = async () => {
@@ -140,9 +142,11 @@ function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Acc
                 </Button>
             </div>
             <textarea
+                ref={notes}
                 aria-label={`Notes on ${a.username}@duck.com`}
                 placeholder="Notes"
                 rows={1}
+                maxLength={MAX.label}
                 defaultValue={a.label}
                 onBlur={(e) => e.target.value !== a.label && run(() => vault.save({ account: a.username, set: { label: e.target.value } }))}
                 className={`resize-none field-sizing-content ${INLINE}`}
@@ -156,4 +160,4 @@ function AccountRow({ vault, account: a, aliases }: { vault: Vault; account: Acc
             {dialog}
         </Card>
     );
-}
+});

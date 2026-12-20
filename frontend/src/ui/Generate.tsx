@@ -3,7 +3,7 @@ import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
 import { isOn, noteRecent, recall, recent, remember } from "../local.ts";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
 import { ddg } from "../relay.ts";
-import { address } from "../lib/vault.ts";
+import { address, MAX } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Address, Button, Card, CopyButton, Field, Notice } from "./kit.tsx";
 import { INPUT, MONO, ROW, ROW_ICON, TITLE } from "./style.ts";
@@ -36,8 +36,11 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
             </Card>
         );
     }
-    // Made on this device, shown as the vault has them now.
-    const recentAliases = mine.flatMap((address) => snap.aliases.filter((a) => a.address === address && !a.archived));
+    // Made on this device, shown as the vault has them now. They are among the newest, so each find stops early.
+    const recentAliases = mine.flatMap((address) => {
+        const a = snap.aliases.find((x) => x.address === address);
+        return a && !a.archived ? [a] : [];
+    });
 
     const generate = () =>
         run(async () => {
@@ -79,6 +82,7 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
                 <Field
                     label="Site"
                     placeholder="github.com"
+                    maxLength={MAX.label}
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
                     onBlur={() => {

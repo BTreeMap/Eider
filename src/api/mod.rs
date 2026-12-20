@@ -74,6 +74,20 @@ impl FromRequestParts<Arc<App>> for Session {
     }
 }
 
+// The session cookie alone, unchecked against the database. Only for handlers whose one statement
+// requires an active passkey itself (items::page, items::append), so a page and a save are one query.
+pub struct SessionCookie(pub UserId);
+
+impl FromRequestParts<Arc<App>> for SessionCookie {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
+        crate::auth::session(&parts.headers, &app.keys.session)
+            .map(|s| SessionCookie(s.user))
+            .ok_or(ApiError::Unauthorized)
+    }
+}
+
 // A session counts only while its user has an active passkey, so a deleted user's sessions stop at once.
 async fn signed_in(app: &App, headers: &HeaderMap) -> Result<crate::auth::Session, ApiError> {
     let session = crate::auth::session(headers, &app.keys.session).ok_or(ApiError::Unauthorized)?;
