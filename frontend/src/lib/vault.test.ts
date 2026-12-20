@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { encode } from "./b64.ts";
 import { newDek, sealItem } from "./crypto.ts";
 import { rng } from "./fake.ts";
-import { address, apply, emptyLog, Folded, fold, iv, matches, parsePatch, signIn, username, view, type Address, type Alias, type Log, type Patch, type State, type Username } from "./vault.ts";
+import { address, apply, emptyLog, Folded, fold, iv, parsePatch, searcher, signIn, username, view, type Address, type Alias, type Log, type Patch, type State, type Username } from "./vault.ts";
 
 const quiet = address("quiet-river")!;
 const alice = username("alice")!;
@@ -76,10 +76,31 @@ test("an account's archive leaves its aliases as they are", () => {
 });
 
 test("search matches address, site, notes and account, ignoring case", () => {
-    const s = shown(create, { alias: quiet, set: { notes: "Work laptop" } }, { account: alice, set: { token: "t" } });
-    const [alias, account] = [s.aliases.find((a) => a.address === quiet)!, s.accounts.get(alice)];
-    for (const q of ["", "  ", " QUIET ", "github", "laptop", "alice"]) assert.ok(matches(alias, account, q), q);
-    assert.ok(!matches(alias, account, "bob"));
+    const s = shown(create, { alias: quiet, set: { notes: "Work laptop" } });
+    const search = searcher();
+    for (const q of ["", "  ", " QUIET ", "github", "laptop", "alice"]) assert.equal(search(s.aliases, q).length, 1, q);
+    assert.equal(search(s.aliases, "bob").length, 0);
+    assert.equal(search(s.aliases, "comalice").length, 0, "no match spans two fields");
+});
+
+test("a longer query searches the last hits and finds what a full search finds", () => {
+    const rand = rng(7);
+    const words = ["git", "hub", "mail", "bank", "shop"];
+    const pick = () => words[Math.floor(rand() * words.length)];
+    let log = emptyLog();
+    const aliases = () => view(log).aliases;
+    for (let i = 0; i < 60; i++) apply(log, { alias: address(`a${i}`)!, set: { account: alice, created: i, label: `${pick()}${pick()}.com`, notes: pick() } });
+    const search = searcher();
+    let list = aliases();
+    for (const q of ["g", "gi", "git", "github", "hub", "githubm", "", "m", "ma", "mai", "mail"]) {
+        if (q === "") {
+            // A new list: the last hits no longer apply.
+            log = structuredClone(log);
+            apply(log, { alias: address("new")!, set: { account: alice, created: 99, label: "github.com" } });
+            list = aliases();
+        }
+        assert.deepEqual(search(list, q), list.filter((a) => `${a.address}\n${a.account}\n${a.label}\n${a.notes}`.includes(q)), q);
+    }
 });
 
 test("a row is accepted whole or skipped whole", () => {

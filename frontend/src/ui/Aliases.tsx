@@ -1,9 +1,9 @@
-import { useId, useState } from "react";
+import { memo, useId, useMemo, useState } from "react";
 import { Archive, ArchiveRestore, LoaderCircle, Mail, Power } from "lucide-react";
 import { isOn } from "../local.ts";
 import { ddg } from "../relay.ts";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
-import { matches, statusText, type Account, type Alias } from "../lib/vault.ts";
+import { searcher, statusText, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { day } from "./format.ts";
 import { Button, Card, CopyButton, Disclosure, IconButton, Notice } from "./kit.tsx";
@@ -11,14 +11,20 @@ import { useConfirm } from "./useConfirm.tsx";
 import { INLINE, INPUT, MONO, ROW, ROW_ICON } from "./style.ts";
 import { Write } from "./Write.tsx";
 import { useAction } from "./useAction.ts";
+import { useSynced } from "./useSynced.ts";
 
 const STEP = 100;
 
 export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     const [query, setQuery] = useState("");
-    const hits = snap.aliases.filter((a) => matches(a, snap.accounts.get(a.account), query));
-    const list = (aliases: Alias[]) => <AliasList key={query} vault={vault} snap={snap} aliases={aliases} />;
-    const tucked = hits.filter((a) => a.archived);
+    const [search] = useState(searcher);
+    const hits = useMemo(() => search(snap.aliases, query), [search, snap.aliases, query]);
+    const [live, tucked] = useMemo(() => {
+        const split: [Alias[], Alias[]] = [[], []];
+        for (const a of hits) split[a.archived ? 1 : 0].push(a);
+        return split;
+    }, [hits]);
+    const list = (aliases: Alias[]) => <AliasList vault={vault} snap={snap} aliases={aliases} />;
 
     return (
         <div className="grid grid-cols-1 gap-4">
@@ -31,9 +37,9 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
                 onChange={(e) => setQuery(e.target.value)}
             />
             {hits.length === 0 && <p className="py-2 text-center text-muted">{snap.aliases.length ? "No matches" : "No aliases yet"}</p>}
-            {list(hits.filter((a) => !a.archived))}
+            {list(live)}
             {tucked.length > 0 && (
-                <Disclosure label={`${tucked.length} archived`} initiallyOpen={snap.aliases.every((a) => a.archived)}>
+                <Disclosure label={`${tucked.length} archived`} initiallyOpen={live.length === 0}>
                     <p className="text-center text-muted">Archived aliases still forward mail.</p>
                     {list(tucked)}
                 </Disclosure>
@@ -42,6 +48,7 @@ export function Aliases({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     );
 }
 
+// Rows keep their place by address across searches, and a row redraws only when its alias or account changed.
 function AliasList({ vault, snap, aliases }: { vault: Vault; snap: Snapshot; aliases: Alias[] }) {
     const [shown, setShown] = useState(STEP);
     // With one Duck account, naming it on every alias is noise.
@@ -65,8 +72,10 @@ function AliasList({ vault, snap, aliases }: { vault: Vault; snap: Snapshot; ali
     );
 }
 
-function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Alias; account: Account | undefined; many: boolean }) {
+const AliasRow = memo(function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Alias; account: Account | undefined; many: boolean }) {
     const { busy, error, run } = useAction();
+    const site = useSynced<HTMLInputElement>(a.label);
+    const notes = useSynced<HTMLTextAreaElement>(a.notes);
     const [dialog, confirm] = useConfirm();
     const [writing, setWriting] = useState(false);
     const [badSite, setBadSite] = useState(false);
@@ -98,6 +107,7 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
                     <CopyButton text={a.address} className={ROW_ICON} />
                 </div>
                 <input
+                    ref={site}
                     aria-label={`Site of ${a.address}`}
                     placeholder="Site"
                     defaultValue={a.label}
@@ -127,6 +137,7 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
                     </p>
                 )}
                 <textarea
+                    ref={notes}
                     aria-label={`Notes on ${a.address}`}
                     placeholder="Notes"
                     rows={1}
@@ -157,7 +168,7 @@ function AliasRow({ vault, alias: a, account, many }: { vault: Vault; alias: Ali
             </Card>
         </li>
     );
-}
+});
 
 const TONE = { true: "bg-success-bg text-success", false: "bg-pending-bg text-pending", null: "bg-danger-bg text-danger" } as const;
 

@@ -333,8 +333,24 @@ export function parsePatch(json: string): Patch | null {
     return kind === "account" ? { account: id as Username, set } : { alias: id as Address, set };
 }
 
-export function matches(alias: Alias, account: Account | undefined, query: string): boolean {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return [alias.address, alias.label, alias.notes, account?.username ?? ""].some((f) => f.toLowerCase().includes(q));
+// What search looks in, lowercased once per alias object. The query is one line, so no match spans two fields.
+const haystacks = new WeakMap<Alias, string>();
+const haystack = (a: Alias) => {
+    let h = haystacks.get(a);
+    if (h === undefined) haystacks.set(a, (h = `${a.address}\n${a.account}\n${a.label.toLowerCase()}\n${a.notes.toLowerCase()}`));
+    return h;
+};
+
+// Substring search over address, account, site and notes, ignoring case. Every hit of a query is a hit of each
+// query it contains, so while the user types on, a query holding the last one searches only the last hits.
+export function searcher(): (aliases: readonly Alias[], query: string) => readonly Alias[] {
+    let last: { aliases: readonly Alias[]; q: string; hits: readonly Alias[] } | null = null;
+    return (aliases, query) => {
+        const q = query.trim().toLowerCase();
+        if (!q) return aliases;
+        const pool = last && last.aliases === aliases && q.includes(last.q) ? last.hits : aliases;
+        const hits = pool.filter((a) => haystack(a).includes(q));
+        last = { aliases, q, hits };
+        return hits;
+    };
 }

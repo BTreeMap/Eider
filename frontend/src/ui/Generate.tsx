@@ -36,8 +36,11 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
             </Card>
         );
     }
-    // Made on this device, shown as the vault has them now.
-    const recentAliases = mine.flatMap((address) => snap.aliases.filter((a) => a.address === address && !a.archived));
+    // Made on this device, shown as the vault has them now. They are among the newest, so each find stops early.
+    const recentAliases = mine.flatMap((address) => {
+        const a = snap.aliases.find((x) => x.address === address);
+        return a && !a.archived ? [a] : [];
+    });
 
     const generate = () =>
         run(async () => {
