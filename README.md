@@ -68,7 +68,7 @@ Back up the database. It holds every vault, encrypted, and a restore needs no se
 SELECT setval(pg_get_serial_sequence('items', 'seq'), (SELECT coalesce(max(seq), 0) FROM items) + 4294967296);
 ```
 
-It moves the row counter past every number used before, so devices that saw newer rows download the vault again. Changes made after the backup are lost from the list, but aliases created since then still forward mail. Passkeys added since then are gone too, so their owners unlock with an older one.
+It moves the row counter past every number used before, so no new row takes a number a device has already seen. Devices that saw rows the backup lacks notice and download the vault again. Changes made after the backup are lost from the list, but aliases created since then still forward mail. Passkeys added since then are gone too, so their owners unlock with an older one.
 
 ## What the server can see
 

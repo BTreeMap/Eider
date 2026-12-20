@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use super::{ApiError, Session};
 use crate::app::App;
-use crate::db::items::{self, Item};
+use crate::db::items::{self, Item, Page};
 
-const PAGE_LIMIT: i64 = 200;
+// A page holds at most PAGE_ROWS rows and about PAGE_BYTES of ciphertext, whichever ends it first.
+const PAGE_ROWS: i64 = 1000;
+const PAGE_BYTES: i64 = 1 << 20;
 const MAX_CIPHERTEXT_LEN: usize = 64 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -26,8 +28,7 @@ pub struct PageQuery {
 pub struct PageBody {
     items: Vec<Item>,
     cursor: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    total: Option<i64>,
+    more: bool,
 }
 
 pub async fn page(
@@ -45,12 +46,16 @@ pub async fn page(
         }
         None => 0,
     };
-    let page = items::page(&app.db, user, after, PAGE_LIMIT).await?;
-    let seq = page.items.last().map_or(after, |i| i.seq);
+    let (items, more) = match items::page(&app.db, user, after, PAGE_ROWS, PAGE_BYTES).await? {
+        Page::Rows { items, more } => (items, more),
+        Page::Unknown => return Err(ApiError::BadRequest("cursor")),
+        Page::Inactive => return Err(ApiError::Unauthorized),
+    };
+    let seq = items.last().map_or(after, |i| i.seq);
     Ok(Json(PageBody {
         cursor: app.keys.cursor.sign(&Cursor { seq }),
-        items: page.items,
-        total: page.total,
+        items,
+        more,
     }))
 }
 

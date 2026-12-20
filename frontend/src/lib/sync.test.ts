@@ -16,16 +16,31 @@ test("sync pages through the server in order and resumes from the cursor", async
     assert.equal(tab.fetches - before, 1);
 });
 
-test("a row committed behind the cursor forces one reset and is not lost", async () => {
+test("a page that finds nothing new writes nothing", async () => {
     const server = new Server(2);
-    const tab = new Tab(new MemReplica(), server);
-    const late = server.insert();
+    const replica = new MemReplica();
+    server.add(3);
+    await new Tab(replica, server).sync();
+    const { head } = replica;
+    const tab = new Tab(replica, server);
+    await tab.sync();
+    assert.equal(replica.head, head, "the head and its tag stay");
+    assert.deepEqual(seqs(tab.view), [1, 2, 3]);
+});
+
+test("a restore that loses rows this device has resets once and loses nothing the server has", async () => {
+    const server = new Server(2);
+    const replica = new MemReplica();
+    const tab = new Tab(replica, server);
+    server.add(4);
+    await tab.sync();
+    server.restore(2);
+    server.insert();
+    server.rollback();
     server.add(1);
     await tab.sync();
-    assert.deepEqual(seqs(tab.view), [2]);
-    server.commit(late);
-    await tab.sync();
-    assert.deepEqual(seqs(tab.view), [1, 2]);
+    assert.deepEqual(seqs(tab.view), [1, 2, 6]);
+    assert.deepEqual(seqs(replica.rows), [1, 2, 6]);
 });
 
 test("a crash at any step loses nothing and duplicates nothing", async () => {
@@ -129,24 +144,9 @@ test("a cursor rejected twice in one sync fails it", async () => {
     );
 });
 
-test("a second mismatch fails the sync and leaves an ordered replica", async () => {
-    const server = new Server(2);
-    const replica = new MemReplica();
-    server.add(3);
-    const mirror = new Mirror(replica, blind);
-    await assert.rejects(
-        mirror.sync(async (c) => {
-            const page = server.page(c);
-            return page.total === undefined ? page : { ...page, total: page.total + 1 };
-        }),
-        /disagree/,
-    );
-    assert.deepEqual(seqs(replica.rows), [1, 2, 3]);
-});
-
 test("an empty page that is not the last is rejected", async () => {
     const mirror = new Mirror(new MemReplica(), blind);
-    await assert.rejects(mirror.sync(async () => ({ items: [], cursor: "0" })), /empty page/);
+    await assert.rejects(mirror.sync(async () => ({ items: [], cursor: "0", more: true })), /empty page/);
 });
 
 test("a device that keeps no copy downloads everything on each load", async () => {
@@ -178,7 +178,7 @@ test("detaching keeps the position and stops writing the replica", async () => {
     assert.deepEqual(seqs(replica.rows), [1, 2, 3], "the replica stays as it was");
 });
 
-test("random schedules of commits, tabs and crashes keep every invariant", async () => {
+test("random schedules of commits, restores, tabs and crashes keep every invariant", async () => {
     await randomSchedules(300, async () => {
         const replica = new MemReplica();
         return [replica, replica];

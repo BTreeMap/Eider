@@ -50,6 +50,8 @@ for part in ${*:-sync revoke proverif kani}; do
     case $part in
     sync)
         tlc Sync Sync pass
+        tlc Sync SyncNoLock SyncCorrect
+        tlc Sync SyncNoCursorCheck SyncCorrect
         tlc Sync SyncNonAtomic SyncCorrect
         tlc Sync SyncNoCas Ordered ;;
     revoke)

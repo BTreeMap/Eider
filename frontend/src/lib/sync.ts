@@ -1,14 +1,15 @@
 // Client side of item sync, modeled in verify/tla/Sync.tla.
 import type { Row } from "./vault.ts";
 
+// The next rows after the cursor in server order. Rows commit in that order, so nothing ever lands behind a cursor.
 export interface Page {
     items: Row[];
     cursor: string;
-    total?: number; // present only on the last page
+    more: boolean;
 }
 
-// The replica's position: its cursor, how many server rows it has folded, and a tag that changes on every
-// write, so equal heads mean equal replicas.
+// The replica's position: its cursor, how many server rows it has folded (the next row's position), and a tag
+// that changes on every write, so equal heads mean equal replicas.
 export interface Head {
     cursor: string | null;
     count: number;
@@ -33,7 +34,7 @@ export interface Sink<S, C> {
 
 export type Fetch = (cursor: string | null) => Promise<Page>;
 
-// The server no longer accepts the stored cursor, e.g. after its secret changed.
+// The server refuses the stored cursor: its secret changed, or a restore lost the cursor's row.
 export class CursorRejected extends Error {
     constructor() {
         super("The server rejected the sync cursor.");
@@ -78,6 +79,7 @@ export class Mirror<S, C> {
     }
 
     // On success the sink holds the fold of exactly the server's rows as of the last page, in server order.
+    // A refused cursor resets the replica and starts over, once.
     async sync(fetch: Fetch): Promise<void> {
         if (!this.head) await this.load();
         let resets = 0;
@@ -92,7 +94,9 @@ export class Mirror<S, C> {
                 await this.reset();
                 continue;
             }
-            if (page.total === undefined && page.items.length === 0) throw new Error("The server sent an empty page. Reload to try again.");
+            if (page.more && page.items.length === 0) throw new Error("The server sent an empty page. Reload to try again.");
+            // Nothing new: the replica stays as it is, and other tabs keep their heads.
+            if (page.items.length === 0 && page.cursor === head.cursor) return;
             let next: Head | null;
             try {
                 next = await this.replica.commit(head, await this.sink.fold(page.items, head.count), page.cursor, head.count + page.items.length);
@@ -105,11 +109,7 @@ export class Mirror<S, C> {
                 continue;
             }
             this.head = next;
-            if (page.total === undefined) continue;
-            if (page.total === next.count) return;
-            // A row committed behind the cursor, or the replica is damaged: start over, once.
-            if (resets++) throw new Error(DISAGREE);
-            await this.reset();
+            if (!page.more) return;
         }
     }
 

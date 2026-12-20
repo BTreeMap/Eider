@@ -42,8 +42,10 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Fold (`fold`, `apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored.
 - Fields never removed or retyped. Any new use of field must read every stored value right.
 - Row applies once: item keeps IVs of its rows, repeated IV changes nothing (`apply`). Retries and replays change nothing.
-- Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Failed commit: next sync reloads. Rejected cursor (400 `cursor`) or count mismatch = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
-- `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). README restore step moves `seq` past old values so clients reset; keep it valid.
+- One user's rows commit in seq order: `items::append` draws seq under per-user `pg_advisory_xact_lock`, held to commit. Sync rests on it: no row lands behind cursor, so page needs no count. Every insert into `items` goes through `append`; seq sequence stays CACHE 1.
+- Page = one statement: passkey check, cursor check, rows (`items::page`). `limit + 1` rows say `more`. Ends at `PAGE_ROWS` (1000) or once `PAGE_BYTES` (1 MiB) came before next row; first row always fits; cut row's ciphertext never read.
+- Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Empty page with same cursor writes nothing. Failed commit: next sync reloads. Refused cursor (400 `cursor`: secret changed, or cursor's row gone after restore) = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
+- `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). README restore step moves `seq` past old values, so no new row takes number a device saw; keep it valid.
 
 ## 3. Server keeps no session or request state
 
