@@ -12,6 +12,10 @@ use eider::ddg::Ddg;
 use eider::keys::Keys;
 use eider::{api, db};
 
+// musl's malloc takes one lock shared by every thread.
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const DDG_BASE: &str = "https://quack.duckduckgo.com/api/";
 
 #[derive(Parser)]

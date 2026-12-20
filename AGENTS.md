@@ -78,6 +78,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - `frontend/src/lib/` = pure core: imports nothing outside itself (npm fine), `.ts` extensions, runs under `node --test`.
 - Hot paths at their bound. Server: page O(limit + log rows), save O(log rows), one query each. Client: per update O(changed) beyond one copy of alias list; never O(aliases × anything). Search: lowercased haystack per alias object; query holding last one searches last hits only (`searcher`).
 - Every query uses index: `credentials` PK `id` (unique across users, per WebAuthn), `credentials_user`, `items` PK (`user_id`, `seq`). New query: EXPLAIN on seeded data (20k users, 400k rows) must show index use; new index only if plan needs one.
+- Allocator = mimalloc (`main.rs`), default build: musl malloc holds one lock across threads. No `secure` feature: Rust is memory safe, allocator hardening buys little.
 - Image = `scratch` plus static musl `/eider` plus CA bundle, one layer, uid 65532, read-only, no capabilities. Keep musl even though arm64 build is non-PIE (Rust aarch64 musl lacks static-pie). New runtime file only if binary cannot run without it.
 
 ## 7. UI calm, exact, consistent
