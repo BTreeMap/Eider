@@ -64,7 +64,7 @@ for part in ${*:-sync revoke proverif kani}; do
         pv relay false leak_server_key true ;;
     kani)
         out="$work/kani.out"
-        (cd .. && cargo kani -j) >"$out" 2>&1 || true # harnesses in parallel, one per core
+        (cd .. && cargo kani -j --output-format terse) >"$out" 2>&1 || true # harnesses in parallel; -j needs terse
         if grep -qE '^Complete - [0-9]+ successfully verified harnesses, 0 failures' "$out"; then
             ok "kani: $(grep -oE '[0-9]+ successfully verified harnesses' "$out")"
         else
