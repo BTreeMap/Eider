@@ -25,29 +25,40 @@ test("usernames and addresses are normalized and validated", () => {
 
 test("each field takes its latest value, so edits to different fields both survive", () => {
     const s = shown(create, { alias: quiet, set: { label: "GitHub" } }, { alias: quiet, set: { notes: "work" } }, { alias: quiet, set: { active: false } });
-    assert.deepEqual(s.aliases.get(quiet), { address: quiet, account: alice, created: 1, label: "GitHub", notes: "work", active: false, archived: false });
+    assert.deepEqual(s.aliases.find((a) => a.address === quiet), { address: quiet, account: alice, created: 1, label: "GitHub", notes: "work", active: false, archived: false });
 });
 
 test("an alias keeps its first account and creation time", () => {
     const s = shown(create, { alias: quiet, set: { account: username("bob")!, created: 2, label: "x" } });
-    const a = s.aliases.get(quiet)!;
+    const a = s.aliases.find((a) => a.address === quiet)!;
     assert.deepEqual([a.account, a.created, a.label], [alice, 1, "x"]);
 });
 
 test("an item appears only once it is complete, with defaults for the rest", () => {
-    assert.equal(shown({ alias: quiet, set: { label: "early" } }).aliases.size, 0, "a change without its creation stays hidden");
+    assert.equal(shown({ alias: quiet, set: { label: "early" } }).aliases.length, 0, "a change without its creation stays hidden");
     assert.equal(shown({ account: alice, set: { archived: true } }).accounts.size, 0, "an account needs a token");
     const s = shown({ alias: quiet, set: { label: "early" } }, { alias: quiet, set: { account: alice, created: 5 } }, { account: alice, set: { token: "t" } });
-    assert.deepEqual(s.aliases.get(quiet), { address: quiet, account: alice, created: 5, label: "early", notes: "", active: null, archived: false });
+    assert.deepEqual(s.aliases.find((a) => a.address === quiet), { address: quiet, account: alice, created: 5, label: "early", notes: "", active: null, archived: false });
     assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t", email: "", label: "", archived: false });
+});
+
+test("lists follow server order: accounts as they joined, aliases newest first, a pending one on top", () => {
+    const [zed, older, newer, pending] = [username("zed")!, address("older")!, address("newer")!, address("pending")!];
+    const log = emptyLog();
+    // Creation times disagree with server order on purpose: device clocks do not decide the order.
+    fold(log, [["1", { account: zed, set: { token: "t" } }], ["2", { account: alice, set: { token: "t" } }], ["3", { alias: older, set: { account: alice, created: 9 } }], ["4", { alias: newer, set: { account: alice, created: 5 } }], ["5", { alias: older, set: { label: "edited" } }]], 0);
+    const s = view(overlay(log, [{ alias: pending, set: { account: alice, created: 1 } }]));
+    assert.deepEqual([...s.accounts.keys()], [zed, alice]);
+    assert.deepEqual(s.aliases.map((a) => a.address), [pending, newer, older], "an edit keeps an item's place");
+    assert.deepEqual([log.aliases.get(older)!.first, log.aliases.get(newer)!.first], [2, 3]);
 });
 
 test("pending saves win over server rows without changing them", () => {
     const base = emptyLog();
     apply(base, create);
     const shown = view(overlay(base, [null, { alias: quiet, set: { label: "pending" } }]));
-    assert.equal(shown.aliases.get(quiet)!.label, "pending");
-    assert.equal(view(base).aliases.get(quiet)!.label, "github.com");
+    assert.equal(shown.aliases.find((a) => a.address === quiet)!.label, "pending");
+    assert.equal(view(base).aliases.find((a) => a.address === quiet)!.label, "github.com");
 });
 
 test("signing in sends fresh credentials only, so the account keeps its notes and archive", () => {
@@ -60,12 +71,12 @@ test("signing in sends fresh credentials only, so the account keeps its notes an
 
 test("an account's archive leaves its aliases as they are", () => {
     const s = shown(create, { account: alice, set: { token: "t", archived: true } });
-    assert.deepEqual([s.accounts.get(alice)!.archived, s.aliases.get(quiet)!.archived], [true, false]);
+    assert.deepEqual([s.accounts.get(alice)!.archived, s.aliases.find((a) => a.address === quiet)!.archived], [true, false]);
 });
 
 test("search matches address, site, notes and account, ignoring case", () => {
     const s = shown(create, { alias: quiet, set: { notes: "Work laptop" } }, { account: alice, set: { token: "t" } });
-    const [alias, account] = [s.aliases.get(quiet)!, s.accounts.get(alice)];
+    const [alias, account] = [s.aliases.find((a) => a.address === quiet)!, s.accounts.get(alice)];
     for (const q of ["", "  ", " QUIET ", "github", "laptop", "alice"]) assert.ok(matches(alias, account, q), q);
     assert.ok(!matches(alias, account, "bob"));
 });
@@ -90,11 +101,11 @@ test("a save posted twice counts only where it first arrived", () => {
     const log = emptyLog();
     const one: Patch = { alias: quiet, set: { label: "one" } };
     const two: Patch = { alias: quiet, set: { label: "two" } };
-    assert.deepEqual([...fold(log, [["create", create], ["one", one], ["two", two]]).aliases.keys()], [quiet]);
-    assert.equal(fold(log, [["one", one]]).aliases.size, 0, "a late copy of one changes nothing, so two stays newest");
-    assert.equal(view(log).aliases.get(quiet)!.label, "two");
+    assert.deepEqual([...fold(log, [["create", create], ["one", one], ["two", two]], 0).aliases.keys()], [quiet]);
+    assert.equal(fold(log, [["one", one]], 3).aliases.size, 0, "a late copy of one changes nothing, so two stays newest");
+    assert.equal(view(log).aliases.find((a) => a.address === quiet)!.label, "two");
     assert.deepEqual(log.aliases.get(quiet)!.ivs, ["create", "one", "two"]);
-    assert.equal(fold(log, [["bad", null]]).aliases.size, 0, "a row that does not parse changes nothing");
+    assert.equal(fold(log, [["bad", null]], 4).aliases.size, 0, "a row that does not parse changes nothing");
 });
 
 test("a row's IV is the one it was sealed with", async () => {

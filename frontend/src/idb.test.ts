@@ -10,9 +10,9 @@ let n = 0;
 const fresh = () => `test-${n++}`;
 const alice = username("alice")!;
 
-const change = (token: string): Log => {
+const change = (token: string, first = 0): Log => {
     const log = emptyLog();
-    log.accounts.set(alice, { fields: { token }, ivs: [token] });
+    log.accounts.set(alice, { fields: { token }, ivs: [token], first });
     return log;
 };
 
@@ -20,7 +20,7 @@ const change = (token: string): Log => {
 function asRows(r: Replica<Log, Log>): Replica<Row[], Row[]> {
     const log = (rows: readonly Row[]) => {
         const l = emptyLog();
-        for (const x of rows) l.accounts.set(username(`u${x.ciphertext}`)!, { fields: {}, ivs: [x.ciphertext] });
+        for (const x of rows) l.accounts.set(username(`u${x.ciphertext}`)!, { fields: {}, ivs: [x.ciphertext], first: Number(x.ciphertext) });
         return l;
     };
     return {
@@ -46,7 +46,15 @@ test("a commit lands only against the current head", async () => {
     assert.equal(await r.commit(empty.head, change("t2"), "3", 3), null, "a stale head writes nothing");
     const after = await r.load();
     assert.deepEqual(after.head, h1);
-    assert.deepEqual(after.state?.accounts.get(alice), { fields: { token: "t1" }, ivs: ["t1"] });
+    assert.deepEqual(after.state?.accounts.get(alice), { fields: { token: "t1" }, ivs: ["t1"], first: 0 });
+});
+
+test("a load lists items in the order they joined, not by key", async () => {
+    const r = idb.replica(await idb.open(fresh()));
+    const log = emptyLog();
+    for (const [name, first] of [["alice", 7], ["zed", 3], ["bob", 5]] as const) log.accounts.set(username(name)!, { fields: {}, ivs: [], first });
+    await r.commit((await r.load()).head, log, "8", 8);
+    assert.deepEqual([...(await r.load()).state!.accounts.keys()], ["zed", "bob", "alice"]);
 });
 
 test("reset clears the fold and invalidates every older head", async () => {

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
-import { isOn, recall, remember } from "../local.ts";
+import { isOn, noteRecent, recall, recent, remember } from "../local.ts";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
 import { ddg } from "../relay.ts";
 import { address } from "../lib/vault.ts";
@@ -11,7 +11,7 @@ import { useAction } from "./useAction.ts";
 
 export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault: Vault; snap: Snapshot; onAddAccount: () => void; onShowAccounts: () => void }) {
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
-    // Each device keeps its own default: the account set in Settings, else its last pick.
+    // Each device keeps its own default: the account set in Settings, else the one it used last, else the first.
     // A phone and a laptop can default to different accounts.
     const memory = `account.${vault.keys.userId}`;
     const [pinned] = useState(() => recall(`pin.${vault.keys.userId}`));
@@ -22,11 +22,10 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
     const [checked, setChecked] = useState(false);
     const site = strict ? webAddress(label) : label.trim();
     const [made, setMade] = useState<string | null>(null);
+    const [mine, setMine] = useState(() => recent(vault.keys.userId));
     const { busy, error, run } = useAction();
     const pick = useId();
-    // Until this device picks one, default to the account behind the newest alias.
-    const recent = snap.aliases.find((x) => accounts.some((a) => a.username === x.account))?.account;
-    const account = accounts.find((a) => a.username === picked) ?? accounts.find((a) => a.username === recent) ?? accounts[0];
+    const account = accounts.find((a) => a.username === picked) ?? accounts[0];
 
     if (!account) {
         const archivedOnly = snap.accounts.size > 0;
@@ -37,7 +36,8 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
             </Card>
         );
     }
-    const recentAliases = snap.aliases.filter((a) => !a.archived).slice(0, 5);
+    // Made on this device, shown as the vault has them now.
+    const recentAliases = mine.flatMap((address) => snap.aliases.filter((a) => a.address === address && !a.archived));
 
     const generate = () =>
         run(async () => {
@@ -46,6 +46,8 @@ export function Generate({ vault, snap, onAddAccount, onShowAccounts }: { vault:
             const fresh = address(raw);
             if (!fresh) throw new Error(`DuckDuckGo sent an unexpected address: ${raw}`);
             await vault.save({ alias: fresh, set: { account: account.username, created: Date.now(), label: site, active: true } });
+            if (!pinned) remember(memory, account.username);
+            setMine(noteRecent(vault.keys.userId, fresh));
             setMade(fresh);
             setLabel("");
             setChecked(false);

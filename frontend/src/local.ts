@@ -1,3 +1,5 @@
+import { addRecent, parseRecent, recentFor, type Recent } from "./lib/recent.ts";
+
 // Preferences kept on this device only, never synced. Storage can be unavailable; a lost preference only costs a default.
 export function recall(key: string): string | null {
     try {
@@ -36,4 +38,24 @@ export function watch(s: Switch, onChange: (on: boolean) => void): () => void {
     };
     addEventListener("storage", listener);
     return () => removeEventListener("storage", listener);
+}
+
+// The Recent list (lib/recent.ts). Stored only while Stay unlocked is on; off, it lasts the visit in memory.
+// Lock and switching Stay unlocked off clear it; opening as another user drops the last user's list.
+let visit: Recent | null = null;
+const current = () => (isOn("stay") ? parseRecent(recall("recent")) : visit);
+
+export const recent = (user: string) => recentFor(current(), user);
+
+export function noteRecent(user: string, address: string): string[] {
+    const next = addRecent(current(), user, address);
+    if (isOn("stay")) remember("recent", JSON.stringify(next));
+    else visit = next;
+    return next.addresses;
+}
+
+export function clearRecent(except?: string): void {
+    if (except !== undefined && current()?.user === except) return;
+    forget("recent");
+    visit = null;
 }

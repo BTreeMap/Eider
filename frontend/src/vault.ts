@@ -1,5 +1,6 @@
 import { api, ApiError, explain } from "./api.ts";
 import * as idb from "./idb.ts";
+import { clearRecent } from "./local.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
 import { CursorRejected, Mirror, volatile, type Page } from "./lib/sync.ts";
@@ -13,7 +14,7 @@ export interface Keys {
 }
 
 export interface Snapshot {
-    accounts: ReadonlyMap<Username, Account>;
+    accounts: ReadonlyMap<Username, Account>; // as they joined
     aliases: readonly Alias[]; // newest first
     pending: number;
     error: string | null;
@@ -44,12 +45,13 @@ export class Vault {
         this.db = db;
         this.mirror = new Mirror(keep ? idb.replica(db) : volatile(), {
             replace: (state) => void (this.base = state ?? emptyLog()),
-            fold: (rows) => this.absorb(rows),
+            fold: (rows, at) => this.absorb(rows, at),
         });
     }
 
     static async open(keys: Keys, keep: boolean): Promise<Vault> {
         void idb.tidy(keys.userId);
+        clearRecent(keys.userId);
         const db = await idb.open(keys.userId);
         if (!keep) await idb.replica(db).reset();
         const v = new Vault(keys, db, keep);
@@ -77,9 +79,10 @@ export class Vault {
 
     getSnapshot = () => this.snapshot;
 
-    // The device stops keeping a copy: the stored fold is deleted and sync goes on in memory. Unsent edits stay.
-    // A commit already under way runs first: IndexedDB orders the two transactions.
+    // The device stops keeping a copy: the stored fold and the Recent list are deleted, and sync goes on in
+    // memory. Unsent edits stay. A commit already under way runs first: IndexedDB orders the two transactions.
     forget(): Promise<void> {
+        clearRecent();
         this.mirror.detach();
         return idb.replica(this.db).reset();
     }
@@ -141,9 +144,9 @@ export class Vault {
     }
 
     // Decrypts in parallel, applies in server order.
-    private async absorb(rows: readonly Row[]): Promise<Log> {
+    private async absorb(rows: readonly Row[], at: number): Promise<Log> {
         const patches = await Promise.all(rows.map((r) => this.decrypt(r)));
-        return fold(this.base, rows.map((r, i) => [iv(r), patches[i]] as const));
+        return fold(this.base, rows.map((r, i) => [iv(r), patches[i]] as const), at);
     }
 
     private fail(e: unknown) {
@@ -155,7 +158,7 @@ export class Vault {
         this.state = view(overlay(this.base, [...this.sent, ...this.outbox.values()]));
         this.snapshot = {
             accounts: this.state.accounts,
-            aliases: [...this.state.aliases.values()].sort((a, b) => b.created - a.created),
+            aliases: this.state.aliases,
             pending: this.outbox.size,
             error: this.error,
         };

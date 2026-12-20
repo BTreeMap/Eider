@@ -56,13 +56,21 @@ export interface Row {
 // The first 16 base64url characters of a row are its random 96-bit IV, unique to one save.
 export const iv = (row: Row) => row.ciphertext.slice(0, 16);
 
-// An item's fields after every row so far, and the IVs of those rows.
+// An item's fields after every row so far, the IVs of those rows, and the server position of its first row.
+// Pending saves have no position; they only ever reach the overlay.
 export interface Entry<F> {
     fields: Partial<F>;
     ivs: string[];
+    first?: number;
 }
 
-// Every item, complete or not.
+// A server row's IV, and its position in server order.
+export interface Origin {
+    iv: string;
+    at: number;
+}
+
+// Every item, complete or not. Maps iterate in the order items joined: by the position of their first row.
 export interface Log {
     accounts: Map<Username, Entry<AccountFields>>;
     aliases: Map<Address, Entry<AliasFields>>;
@@ -72,29 +80,30 @@ export const emptyLog = (): Log => ({ accounts: new Map(), aliases: new Map() })
 
 // Each field takes its latest value, except an alias's account and creation time, which keep their first.
 // A row whose IV the item already holds is the same save posted again (two tabs, a retry, a replay) and
-// changes nothing. Pending saves have no IV yet. Returns whether the item changed.
-export function apply(log: Log, p: Patch, iv?: string): boolean {
-    if ("account" in p) return put(log.accounts, p.account, p.set, iv);
+// changes nothing. Pending saves have no origin yet. Returns whether the item changed.
+export function apply(log: Log, p: Patch, from?: Origin): boolean {
+    if ("account" in p) return put(log.accounts, p.account, p.set, from);
     const prev = log.aliases.get(p.alias)?.fields;
     const set = { ...p.set };
     if (prev?.account !== undefined) set.account = prev.account;
     if (prev?.created !== undefined) set.created = prev.created;
-    return put(log.aliases, p.alias, set, iv);
+    return put(log.aliases, p.alias, set, from);
 }
 
-function put<K, F>(items: Map<K, Entry<F>>, id: K, set: Partial<F>, iv?: string): boolean {
+// Map.set keeps an existing key's place, so an edit never moves an item.
+function put<K, F>(items: Map<K, Entry<F>>, id: K, set: Partial<F>, from?: Origin): boolean {
     const prev = items.get(id);
-    if (iv !== undefined && prev?.ivs.includes(iv)) return false;
+    if (from && prev?.ivs.includes(from.iv)) return false;
     const ivs = prev?.ivs ?? [];
-    items.set(id, { fields: { ...prev?.fields, ...set }, ivs: iv === undefined ? ivs : [...ivs, iv] });
+    items.set(id, { fields: { ...prev?.fields, ...set }, ivs: from ? [...ivs, from.iv] : ivs, first: prev?.first ?? from?.at });
     return true;
 }
 
-// Applies rows in server order; returns the entries they changed.
-export function fold(log: Log, rows: readonly (readonly [string, Patch | null])[]): Log {
+// Applies rows in server order, the first at position `at`; returns the entries they changed.
+export function fold(log: Log, rows: readonly (readonly [string, Patch | null])[], at: number): Log {
     const changed = emptyLog();
-    for (const [iv, p] of rows) {
-        if (!p || !apply(log, p, iv)) continue;
+    for (const [i, [iv, p]] of rows.entries()) {
+        if (!p || !apply(log, p, { iv, at: at + i })) continue;
         if ("account" in p) changed.accounts.set(p.account, log.accounts.get(p.account)!);
         else changed.aliases.set(p.alias, log.aliases.get(p.alias)!);
     }
@@ -108,21 +117,24 @@ export function overlay(base: Log, pending: Iterable<Patch | null>): Log {
     return log;
 }
 
+// In display order.
 export interface State {
-    accounts: Map<Username, Account>;
-    aliases: Map<Address, Alias>;
+    accounts: Map<Username, Account>; // as they joined
+    aliases: Alias[]; // newest first
 }
 
 // An item appears once it is complete: an account needs a token, an alias its account and creation time.
+// Order follows the server's rows, which every device shares: accounts as they joined, aliases newest first.
+// Pending saves come after every server row, so a new alias shows on top.
 export function view(log: Log): State {
     const accounts = new Map<Username, Account>();
     for (const [username, { fields: f }] of log.accounts)
         if (f.token !== undefined) accounts.set(username, { username, token: f.token, email: f.email ?? "", label: f.label ?? "", archived: f.archived ?? false });
-    const aliases = new Map<Address, Alias>();
+    const aliases: Alias[] = [];
     for (const [address, { fields: f }] of log.aliases)
         if (f.account !== undefined && f.created !== undefined)
-            aliases.set(address, { address, account: f.account, created: f.created, label: f.label ?? "", notes: f.notes ?? "", active: f.active ?? null, archived: f.archived ?? false });
-    return { accounts, aliases };
+            aliases.push({ address, account: f.account, created: f.created, label: f.label ?? "", notes: f.notes ?? "", active: f.active ?? null, archived: f.archived ?? false });
+    return { accounts, aliases: aliases.reverse() };
 }
 
 // Signing in sends fresh credentials only, so a known account keeps everything else.
