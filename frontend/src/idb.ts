@@ -1,26 +1,22 @@
 import type { Head, Replica } from "./lib/sync.ts";
-import type { Row } from "./lib/vault.ts";
+import { SCHEMA, type Log, type Row } from "./lib/vault.ts";
 import type { Keys } from "./vault.ts";
 
-const EMPTY: Head = { cursor: null, tag: "" };
+// One database for the user who unlocked here: the folded vault, which the next sync can always rebuild, and
+// the outbox of unsent edits, in arrival order. "eider" beside it keeps the unlocked keys.
+const vaultName = (userId: string) => `eider-vault-${userId}`;
+const FOLD = ["accounts", "aliases", "meta"];
 
-const VERSION = 3;
-
-// rows and outbox use auto-increment keys, so key order is arrival order.
-// An upgrade rebuilds the replica, a cache the next sync refills, and keeps the outbox: its rows are unsent edits.
-export function open(name: string): Promise<IDBDatabase> {
+export function open(userId: string): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
-        const req = indexedDB.open(name, VERSION);
+        const req = indexedDB.open(vaultName(userId), 1);
         req.onupgradeneeded = () => {
-            const db = req.result;
-            for (const s of Array.from(db.objectStoreNames)) if (s !== "outbox") db.deleteObjectStore(s);
-            db.createObjectStore("rows", { autoIncrement: true });
-            db.createObjectStore("meta");
-            if (!db.objectStoreNames.contains("outbox")) db.createObjectStore("outbox", { autoIncrement: true });
+            for (const s of FOLD) req.result.createObjectStore(s);
+            req.result.createObjectStore("outbox", { autoIncrement: true });
         };
         req.onsuccess = () => {
             const db = req.result;
-            // A newer page wants to upgrade: step aside rather than block it. Unsent edits are already in the outbox.
+            // Another page wants this database deleted or upgraded: step aside. Unsent edits are already saved.
             db.onversionchange = () => {
                 db.close();
                 if (typeof location !== "undefined") location.reload();
@@ -29,6 +25,24 @@ export function open(name: string): Promise<IDBDatabase> {
         };
         req.onerror = () => reject(req.error);
     });
+}
+
+// The browser keeps one vault: every other database Eider made, from another user or an older layout, goes.
+// A database still open in another tab goes once that tab steps aside.
+export async function tidy(userId: string): Promise<void> {
+    const keep = new Set(["eider", vaultName(userId)]);
+    let all: IDBDatabaseInfo[];
+    try {
+        all = await indexedDB.databases();
+    } catch {
+        return;
+    }
+    const drop = (name: string) =>
+        new Promise<void>((done) => {
+            const req = indexedDB.deleteDatabase(name);
+            req.onsuccess = req.onerror = req.onblocked = () => done();
+        });
+    await Promise.all(all.flatMap(({ name }) => (name?.startsWith("eider") && !keep.has(name) ? [drop(name)] : [])));
 }
 
 // Runs body in one transaction; result() is read once the transaction has committed.
@@ -42,45 +56,65 @@ function transact<T>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode
     });
 }
 
-const newHead = (cursor: string | null): Head => ({ cursor, tag: crypto.randomUUID() });
+// The head as stored, with the field set its fold was built from.
+interface Meta extends Head {
+    schema: string;
+}
 
-export function replica(db: IDBDatabase): Replica {
+const meta = (cursor: string | null, count: number): Meta => ({ cursor, count, tag: crypto.randomUUID(), schema: SCHEMA });
+
+const headOf = ({ cursor, count, tag }: Meta): Head => ({ cursor, count, tag });
+
+function readAll(store: IDBObjectStore): () => Map<IDBValidKey, unknown> {
+    const keys = store.getAllKeys();
+    const values = store.getAll();
+    return () => new Map(keys.result.map((k, i) => [k, values.result[i]]));
+}
+
+// The fold, one record per item. A fold built from another field set is reset, then rebuilt by sync.
+export function replica(db: IDBDatabase): Replica<Log, Log> {
+    const reset = () =>
+        transact(db, FOLD, "readwrite", (t) => {
+            for (const s of FOLD) t.objectStore(s).clear();
+            t.objectStore("meta").put(meta(null, 0), "head");
+            return () => undefined;
+        });
+    const load = async (): Promise<{ head: Head; state?: Log }> => {
+        const read = await transact(db, FOLD, "readonly", (t) => {
+            const head = t.objectStore("meta").get("head");
+            const accounts = readAll(t.objectStore("accounts"));
+            const aliases = readAll(t.objectStore("aliases"));
+            return () => ({ head: head.result as Meta | undefined, state: { accounts: accounts(), aliases: aliases() } as Log });
+        });
+        if (read.head?.schema === SCHEMA) return { head: headOf(read.head), state: read.state };
+        await reset();
+        return load();
+    };
     return {
-        load: () =>
-            transact(db, ["rows", "meta"], "readonly", (t) => {
-                const rows = t.objectStore("rows").getAll();
-                const head = t.objectStore("meta").get("head");
-                return () => ({ head: (head.result as Head | undefined) ?? EMPTY, rows: rows.result as Row[] });
-            }),
-        append: (from, rows, cursor) =>
-            transact(db, ["rows", "meta"], "readwrite", (t) => {
+        load,
+        commit: (from, change, cursor, count) =>
+            transact(db, FOLD, "readwrite", (t) => {
                 let next: Head | null = null;
                 const req = t.objectStore("meta").get("head");
                 req.onsuccess = () => {
-                    if (((req.result as Head | undefined) ?? EMPTY).tag !== from.tag) return;
-                    next = newHead(cursor);
-                    const store = t.objectStore("rows");
-                    for (const row of rows) store.add(row);
-                    t.objectStore("meta").put(next, "head");
+                    if ((req.result as Meta | undefined)?.tag !== from.tag) return;
+                    for (const [k, e] of change.accounts) t.objectStore("accounts").put(e, k);
+                    for (const [k, e] of change.aliases) t.objectStore("aliases").put(e, k);
+                    const m = meta(cursor, count);
+                    t.objectStore("meta").put(m, "head");
+                    next = headOf(m);
                 };
                 return () => next;
             }),
-        reset: () =>
-            transact(db, ["rows", "meta"], "readwrite", (t) => {
-                const next = newHead(null);
-                t.objectStore("rows").clear();
-                t.objectStore("meta").put(next, "head");
-                return () => next;
-            }),
+        reset,
     };
 }
 
 export const outbox = {
     entries: (db: IDBDatabase) =>
         transact(db, ["outbox"], "readonly", (t) => {
-            const keys = t.objectStore("outbox").getAllKeys();
-            const rows = t.objectStore("outbox").getAll();
-            return () => (keys.result as number[]).map((k, i): [number, Row] => [k, rows.result[i] as Row]);
+            const all = readAll(t.objectStore("outbox"));
+            return () => all() as Map<number, Row>;
         }),
     add: (db: IDBDatabase, row: Row) =>
         transact(db, ["outbox"], "readwrite", (t) => {

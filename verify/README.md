@@ -43,9 +43,9 @@ Only tokens and passphrases are sealed. Duck usernames, alias addresses and stat
 
 ### Sync
 
-`tla/Sync.tla` models the server's page query, rows that commit out of sequence order, and two browser tabs sharing one IndexedDB replica. Either tab can crash, or have a request or transaction fail, at any step. TLC checks that every successful sync leaves the tab with exactly the server's rows in sequence order, and that the replica never holds a row twice.
+`tla/Sync.tla` models the server's page query, rows that commit out of sequence order, and two browser tabs sharing one IndexedDB replica. Either tab can crash, or have a request or transaction fail, at any step. TLC checks that every successful sync leaves the tab's state folded from exactly the server's rows, in sequence order, and that the replica never folds a row twice.
 
-The client writes a page's rows and its cursor in one transaction that commits only if no other tab has written since. Both halves matter. With rows and cursor in separate transactions, a reload between the two duplicates a page; if a row also commits behind the cursor, the duplicate and the missing row cancel out in the row count, and sync reports success with a wrong vault. Without the check, two tabs can append the same page. `SyncNonAtomic.cfg` and `SyncNoCas.cfg` show the two failures.
+The client writes a page's fold and its cursor in one transaction that commits only if no other tab has written since. Both halves matter. With fold and cursor in separate transactions, a reload between the two counts a page twice; if a row also commits behind the cursor, the extra page and the missing row cancel out in the row count, and sync reports success with a wrong vault. Without the check, two tabs can fold the same page into the replica. `SyncNonAtomic.cfg` and `SyncNoCas.cfg` show the two failures.
 
 The server may also reject a tab's cursor at any fetch, as it does after `EIDER_SERVER_SECRET` changes; the tab then resets once, like after a count mismatch. The model treats the writer of server rows as abstract. It does not cover how the browser posts its own edits, and it assumes seq values are never reused.
 
@@ -69,7 +69,7 @@ The proofs hold only as far as these assumptions do.
 
 - The primitives behave as ideal: AES-GCM, AES-KW, HKDF-SHA256, X25519 within HPKE, keyed BLAKE3 and WebAuthn signatures. ProVerif treats them as black boxes.
 - The libraries implement them correctly: webauthn-rs, hpke and blake3 on the server, WebCrypto and @hpke/core in the browser.
-- The browser, the JavaScript it runs and the authenticators are honest, and the device keeps browser storage private. With Stay unlocked on, the vault key waits there between visits.
+- The browser, the JavaScript it runs and the authenticators are honest, and the device keeps browser storage private. With Stay unlocked on, the vault key and a readable copy of the list wait there between visits.
 - PostgreSQL provides the statement snapshots and row locks the models assume, and an IndexedDB transaction is atomic.
 - TLC checks small instances: two tabs and four rows for sync, five revokes and five passkeys for revocation. These sizes reach every failure the broken variants show, but they are not a proof for every size.
 
@@ -88,4 +88,4 @@ The proofs hold only as far as these assumptions do.
 PROVERIF=/path/to/proverif TLA2TOOLS=/path/to/tla2tools.jar verify/run.sh
 ```
 
-The script needs ProVerif 2.05, tla2tools 1.8.0 with Java, and Kani (`cargo install --locked kani-verifier && cargo kani setup`); set `SKIP_KANI=1` to skip Kani. Every TLA+ and ProVerif model also runs in a broken variant that must fail, so a model that silently stops proving anything fails the run. CI runs the same script on every push.
+The script needs ProVerif 2.05, tla2tools 1.8.0 with Java, and Kani (`cargo install --locked kani-verifier && cargo kani setup`). It runs four parts, `sync`, `revoke`, `proverif` and `kani`; name some to run only those, as in `verify/run.sh sync revoke proverif`. Every TLA+ and ProVerif model also runs in a broken variant that must fail, so a model that silently stops proving anything fails the run. CI runs each part as its own job on every push.

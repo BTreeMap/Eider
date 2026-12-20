@@ -26,7 +26,8 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Server never sees plaintext, PRF output, KEK or DEK. Build passkey JSON sent to server field by field.
 - Identity lives inside plaintext (alias `Address`, account `Username`); no ids or versions outside ciphertext. Padding makes create, edit, status, sign-in rows same size.
 - Passkeys only way in. No recovery code, no bypass.
-- Stay unlocked (device switch, default on): unlock stores non-extractable CryptoKeys in IndexedDB (`kept`); page load reopens vault from them before first render. Delete on Lock, switch off, or 401 at reopen (`Vault.open` rethrows unauthorized; other errors show cached vault).
+- Stay unlocked (device switch, default on): unlock stores non-extractable CryptoKeys in IndexedDB (`kept`); page load reopens vault from them before first render. Delete on Lock, switch off, or 401 at reopen (`Vault.open` rethrows unauthorized; other errors show stored vault).
+- Device state plain: device protects it (disk encryption, screen lock). Encrypt only what server stores or relays. Stay unlocked off = device keeps nothing readable: fold in memory (`volatile`), each open downloads vault. Lock and switch off (any tab, `watch`) delete stored fold (`Vault.forget`); outbox stays (sealed rows).
 - Crypto split: browser and wire = standard primitives (WebCrypto, HPKE). Server-internal hash, MAC, KDF = BLAKE3; every server key via `blake3::derive_key` from `EIDER_SERVER_SECRET` (`keys.rs`).
 - Relay: DuckDuckGo refuses browser calls, so server relays, keeps nothing. HPKE (RFC 9180) to server key seals access token, passphrase, and requested `active` (proxy cannot flip forwarding). Username, alias address, status answer travel clear. `seal::tests::opens_browser_envelope` pins envelope; change on purpose = regenerate from `frontend/src/lib/seal.ts`.
 - DuckDuckGo calls always send real DuckDuckGo Android app User-Agent (`USER_AGENT` in `ddg.rs`). Never custom UA.
@@ -34,13 +35,14 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 ## 2. Stored data never breaks
 
 - Live deployments exist. Never edit applied migration (checksum stops boot); schema change = new numbered migration. Every other persistent change keeps old data readable.
-- Persistent formats: schema; `Patch` JSON and fold rules; padding, AAD; PRF salt, HKDF info, AES-KW; IndexedDB stores (outbox survives upgrades; db `eider`, store `keys`, record `unlocked`); stored `Passkey` JSON (fixtures `src/db/fixtures/`); rpId.
+- Persistent formats: schema; `Patch` JSON and fold rules; padding, AAD; PRF salt, HKDF info, AES-KW; stored `Passkey` JSON (fixtures `src/db/fixtures/`); rpId; IndexedDB db `eider`, store `keys`, record `unlocked`.
+- Device database `eider-vault-<userId>` disposable, never migrated: `accounts`, `aliases` (one `Entry` per item: fields plus IVs of its rows), `meta` (head plus `SCHEMA`), `outbox`. Fold rebuilt from server when missing or built from other field set. Layout change = new database name. Open runs `idb.tidy`: browser keeps one vault, every other Eider database deleted.
 - Rows append-only. Triggers forbid UPDATE, DELETE, TRUNCATE on `items`; DELETE, TRUNCATE on `credentials`. Only exception: `users::purge` sets `eider.purge` = user id for its transaction; trigger then allows DELETE of that user's rows. Purge first locks `items`, `credentials` SHARE, so racing append or added passkey waits, then finds no passkey. Nothing else sets `eider.purge`.
 - Save = append one `Patch`: `{"alias"|"account": id, "set": {changed fields}}`, changed fields only. Known account signed in again: send fresh credentials only (`signIn`).
-- Fold (`apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored.
+- Fold (`fold`, `apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored.
 - Fields never removed or retyped. Any new use of field must read every stored value right.
-- Row applies once, at first arrival of its IV (`firstArrivals`). Retries and replays change nothing.
-- Sync: page rows plus cursor saved in one IndexedDB transaction, only if head tag unchanged (`Replica.append`). Never split. Rejected cursor (400 `cursor`) or count mismatch = reset once (`CursorRejected`). View = fold over server rows, then sent, then outbox.
+- Row applies once: item keeps IVs of its rows, repeated IV changes nothing (`apply`). Retries and replays change nothing.
+- Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Failed commit: next sync reloads. Rejected cursor (400 `cursor`) or count mismatch = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
 - `seq` stays server-side except inside signed cursor; client keeps order via auto-increment IndexedDB keys. README restore step moves `seq` past old values so clients reset; keep it valid.
 
 ## 3. Server keeps no session or request state
@@ -63,6 +65,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Models in `verify/` mirror code: TLA+ (`Sync`, `Revoke`), ProVerif (`vault`, `auth`, `relay`). Change auth flow, relay sealing, revoke SQL, page query or sync: update model same commit, run `verify/run.sh`. Each model keeps broken variant that must fail. Model may accept more than code, never less.
 - Time and input checks = small pure fn plus Kani harness plus `kani::cover!` (`fresh_at`, `expiry`, `live`, `split_tag`, `within_window`, `duck_local`).
 - Sync tests (`frontend/src/lib/sync.test.ts`, `frontend/src/idb.test.ts`) mirror `Sync.tla`.
+- Frontend tests: one file per module (`x.test.ts` beside `x.ts`). Test each behavior once, at lowest layer that has it. e2e (`e2e/passkey.mjs`) only for what needs real browser, server or passkey. Check that something does not happen = first wait for moment it would.
 
 ## 6. Least code, least runtime
 
@@ -109,7 +112,7 @@ cargo clippy --all-features --all-targets -- -D warnings
 DATABASE_URL=postgres://eider:eider@localhost:5432/eider cargo test --features integration
 cd frontend && npm ci && npm run verify          # lint, test, build
 EIDER_URL=http://localhost:8080 EIDER_INVITE=$(eider invite) npm run e2e   # passkey flow, virtual authenticator
-PROVERIF=... TLA2TOOLS=... verify/run.sh         # TLC, ProVerif, Kani; see verify/README.md
+PROVERIF=... TLA2TOOLS=... verify/run.sh         # parts sync, revoke, proverif, kani; all by default
 ```
 
 Cargo embeds `frontend/dist` as built: run `npm run build` first, else server serves placeholder. `npm run dev` proxies `/api` to `localhost:8080`. Integration tests need PostgreSQL 18+. UI change: look at it at 390 and 760 px before commit.
@@ -128,7 +131,7 @@ Cargo embeds `frontend/dist` as built: run `npm run build` first, else server se
 | `migrations/` | Schema, run on boot under advisory lock |
 | `frontend/src/lib/` | Pure core: crypto, sealing, vault model, sync |
 | `frontend/src/` | Runtime: API client, passkeys, relay, encrypted sync, screens |
-| `verify/` | Proofs; `run.sh` runs all plus broken variants |
+| `verify/` | Proofs; `run.sh` runs each part with its broken variants; CI runs parts in parallel |
 | `frontend/icon/mark.svg` | Only icon source; `frontend/scripts/icons.sh` regenerates `public/` |
 
 ## Commits

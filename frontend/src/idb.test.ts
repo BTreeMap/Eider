@@ -2,59 +2,87 @@ import "fake-indexeddb/auto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as idb from "./idb.ts";
-import { randomSchedules, row, seqs } from "./lib/fake.ts";
+import { randomSchedules, row } from "./lib/fake.ts";
 import type { Replica } from "./lib/sync.ts";
+import { emptyLog, username, type Log, type Row } from "./lib/vault.ts";
 
 let n = 0;
 const fresh = () => `test-${n++}`;
+const alice = username("alice")!;
 
-// Checks after every append that the replica holds no row twice and stays in order.
-function ordered(r: Replica): Replica {
+const change = (token: string): Log => {
+    const log = emptyLog();
+    log.accounts.set(alice, { fields: { token }, ivs: [token] });
+    return log;
+};
+
+// Each row as its own account, so the generic sync schedules run over the real stores.
+function asRows(r: Replica<Log, Log>): Replica<Row[], Row[]> {
+    const log = (rows: readonly Row[]) => {
+        const l = emptyLog();
+        for (const x of rows) l.accounts.set(username(`u${x.ciphertext}`)!, { fields: {}, ivs: [x.ciphertext] });
+        return l;
+    };
     return {
-        load: () => r.load(),
-        reset: () => r.reset(),
-        append: async (from, rows, cursor) => {
-            const head = await r.append(from, rows, cursor);
-            const s = seqs((await r.load()).rows);
-            for (let i = 1; i < s.length; i++) assert.ok(s[i - 1] < s[i], `replica out of order: ${s}`);
-            return head;
+        load: async () => {
+            const { head, state } = await r.load();
+            const seqs = [...(state?.accounts.values() ?? [])].map((e) => Number(e.ivs[0]));
+            return { head, state: seqs.sort((a, b) => a - b).map(row) };
         },
+        commit: (from, rows, cursor, count) => r.commit(from, log(rows), cursor, count),
+        reset: () => r.reset(),
     };
 }
 
-test("append commits only against the current head", async () => {
+const names = async () => (await indexedDB.databases()).map((d) => d.name).sort();
+
+test("a commit lands only against the current head", async () => {
     const r = idb.replica(await idb.open(fresh()));
     const empty = await r.load();
-    assert.deepEqual(empty.rows, []);
-    assert.equal(empty.head.cursor, null);
-    const h1 = await r.append(empty.head, [row(1), row(2)], "2");
+    assert.deepEqual([empty.head.cursor, empty.head.count, empty.state?.accounts.size], [null, 0, 0]);
+    const h1 = await r.commit(empty.head, change("t1"), "2", 2);
     assert.ok(h1);
-    assert.equal(h1.cursor, "2");
-    assert.equal(await r.append(empty.head, [row(3)], "3"), null, "a stale head writes nothing");
+    assert.deepEqual([h1.cursor, h1.count], ["2", 2]);
+    assert.equal(await r.commit(empty.head, change("t2"), "3", 3), null, "a stale head writes nothing");
     const after = await r.load();
-    assert.deepEqual(seqs(after.rows), [1, 2]);
     assert.deepEqual(after.head, h1);
+    assert.deepEqual(after.state?.accounts.get(alice), { fields: { token: "t1" }, ivs: ["t1"] });
 });
 
-test("reset clears rows and invalidates every older head", async () => {
+test("reset clears the fold and invalidates every older head", async () => {
     const r = idb.replica(await idb.open(fresh()));
-    const h1 = await r.append((await r.load()).head, [row(1)], "1");
+    const h1 = await r.commit((await r.load()).head, change("t1"), "1", 1);
     assert.ok(h1);
-    const h2 = await r.reset();
-    assert.equal(h2.cursor, null);
-    assert.notEqual(h2.tag, h1.tag);
-    assert.equal(await r.append(h1, [row(2)], "2"), null);
-    assert.deepEqual((await r.load()).rows, []);
+    await r.reset();
+    const after = await r.load();
+    assert.deepEqual([after.head.cursor, after.head.count, after.state?.accounts.size], [null, 0, 0]);
+    assert.notEqual(after.head.tag, h1.tag);
+    assert.equal(await r.commit(h1, change("t2"), "2", 2), null);
 });
 
-test("two handles on one database see each other's writes", async () => {
-    const name = fresh();
-    const a = idb.replica(await idb.open(name));
-    const b = idb.replica(await idb.open(name));
+test("two handles on one database: exactly one wins the same page", async () => {
+    const user = fresh();
+    const a = idb.replica(await idb.open(user));
+    const b = idb.replica(await idb.open(user));
     const head = (await a.load()).head;
-    const [ra, rb] = await Promise.all([a.append(head, [row(1)], "1"), b.append(head, [row(1)], "1")]);
-    assert.equal([ra, rb].filter(Boolean).length, 1, "exactly one tab wins the same page");
-    assert.deepEqual(seqs((await b.load()).rows), [1]);
+    const [ra, rb] = await Promise.all([a.commit(head, change("a"), "1", 1), b.commit(head, change("b"), "1", 1)]);
+    assert.equal([ra, rb].filter(Boolean).length, 1);
+    assert.equal((await b.load()).head.count, 1);
+});
+
+test("a fold built from another field set starts over", async () => {
+    const db = await idb.open(fresh());
+    const r = idb.replica(db);
+    await r.commit((await r.load()).head, change("t1"), "1", 1);
+    await new Promise<void>((resolve) => {
+        const t = db.transaction("meta", "readwrite");
+        const meta = t.objectStore("meta");
+        const req = meta.get("head");
+        req.onsuccess = () => meta.put({ ...req.result, schema: "account:token" }, "head");
+        t.oncomplete = () => resolve();
+    });
+    const after = await r.load();
+    assert.deepEqual([after.head.cursor, after.head.count, after.state?.accounts.size], [null, 0, 0]);
 });
 
 test("outbox keeps insertion order and removes by key", async () => {
@@ -63,46 +91,47 @@ test("outbox keeps insertion order and removes by key", async () => {
     for (const s of [3, 1, 2]) keys.push(await idb.outbox.add(db, row(s)));
     await idb.outbox.remove(db, keys[1]);
     const entries = await idb.outbox.entries(db);
-    assert.deepEqual(entries.map(([k]) => k), [keys[0], keys[2]]);
-    assert.deepEqual(seqs(entries.map(([, r]) => r)), [3, 2]);
+    assert.deepEqual([...entries.keys()], [keys[0], keys[2]]);
+    assert.deepEqual([...entries.values()], [row(3), row(2)]);
 });
 
-test("an upgrade keeps unsent edits and rebuilds the replica", async () => {
-    const name = fresh();
-    const old = await new Promise<IDBDatabase>((resolve) => {
-        const req = indexedDB.open(name, 2);
-        req.onupgradeneeded = () => {
-            req.result.createObjectStore("rows", { autoIncrement: true }).add(row(1));
-            req.result.createObjectStore("outbox", { autoIncrement: true }).add(row(9));
-            req.result.createObjectStore("cursor");
-        };
-        req.onsuccess = () => resolve(req.result);
-    });
-    old.close();
-    const db = await idb.open(name);
-    assert.deepEqual([...db.objectStoreNames].sort(), ["meta", "outbox", "rows"]);
-    assert.deepEqual(seqs((await idb.outbox.entries(db)).map(([, r]) => r)), [9]);
-    assert.deepEqual((await idb.replica(db).load()).rows, []);
+test("the browser keeps one vault: tidy deletes every other Eider database", async () => {
+    const me = fresh();
+    const other = fresh();
+    const make = (name: string) =>
+        new Promise<void>((resolve) => {
+            const req = indexedDB.open(name);
+            req.onsuccess = () => (req.result.close(), resolve());
+        });
+    (await idb.open(me)).close();
+    (await idb.open(other)).close();
+    await idb.kept.clear(); // creates "eider", the keys database
+    await make("eider-1f0c2b8e-0000-4000-8000-000000000000");
+    await make("unrelated");
+    await idb.tidy(me);
+    const left = await names();
+    assert.ok(left.includes("eider") && left.includes(`eider-vault-${me}`) && left.includes("unrelated"));
+    assert.ok(!left.includes(`eider-vault-${other}`) && !left.includes("eider-1f0c2b8e-0000-4000-8000-000000000000"));
 });
 
-test("an open database steps aside for a newer version", async () => {
-    const name = fresh();
-    const db = await idb.open(name);
+test("an open vault steps aside when its database is deleted", async () => {
+    const user = fresh();
+    const db = await idb.open(user);
     let closed = false;
     const close = db.close.bind(db);
     db.close = () => ((closed = true), close());
     await new Promise<void>((resolve, reject) => {
-        const req = indexedDB.open(name, 99);
-        req.onblocked = () => reject(new Error("upgrade blocked"));
-        req.onsuccess = () => (req.result.close(), resolve());
+        const req = indexedDB.deleteDatabase(`eider-vault-${user}`);
+        req.onblocked = () => reject(new Error("delete blocked"));
+        req.onsuccess = () => resolve();
     });
     assert.ok(closed);
 });
 
 test("random schedules over IndexedDB keep every invariant", async () => {
     await randomSchedules(100, async () => {
-        const name = fresh();
-        return [ordered(idb.replica(await idb.open(name))), ordered(idb.replica(await idb.open(name)))];
+        const user = fresh();
+        return [asRows(idb.replica(await idb.open(user))), asRows(idb.replica(await idb.open(user)))];
     });
 });
 

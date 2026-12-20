@@ -1,6 +1,6 @@
 // Test doubles for sync: a server with out-of-order commits, an in-memory replica, tabs.
 import assert from "node:assert/strict";
-import { CursorRejected, Mirror, type Fetch, type Head, type Page, type Replica } from "./sync.ts";
+import { CursorRejected, Mirror, type Fetch, type Head, type Page, type Replica, type Sink } from "./sync.ts";
 import type { Row } from "./vault.ts";
 
 export const row = (seq: number): Row => ({ ciphertext: String(seq) });
@@ -58,45 +58,50 @@ export class Server {
     }
 }
 
-// Same contract as idb.replica: every call is atomic, append checks the tag.
-export class MemReplica implements Replica {
+// Folds rows by keeping them in order, the replica verify/tla/Sync.tla describes. Same contract as
+// idb.replica: every call is atomic, commit checks the tag.
+export class MemReplica implements Replica<Row[], Row[]> {
     rows: Row[] = [];
-    head: Head = { cursor: null, tag: "" };
+    head: Head = { cursor: null, count: 0, tag: "" };
     private n = 0;
 
     async load() {
-        return { head: this.head, rows: [...this.rows] };
+        return { head: this.head, state: [...this.rows] };
     }
 
-    async append(from: Head, rows: Row[], cursor: string) {
+    async commit(from: Head, rows: Row[], cursor: string, count: number) {
         if (from.tag !== this.head.tag) return null;
         this.rows.push(...rows);
         const s = seqs(this.rows);
         for (let i = 1; i < s.length; i++) assert.ok(s[i - 1] < s[i], `replica out of order: ${s}`);
-        this.head = { cursor, tag: String(++this.n) };
+        this.head = { cursor, count, tag: String(++this.n) };
         return this.head;
     }
 
     async reset() {
         this.rows = [];
-        this.head = { cursor: null, tag: String(++this.n) };
-        return this.head;
+        this.head = { cursor: null, count: 0, tag: String(++this.n) };
     }
 }
 
-// A tab: a Mirror plus the rows its UI was built from and the snapshot its last page saw.
+// Applies nothing; folding a page changes exactly its rows.
+export const blind: Sink<Row[], Row[]> = { replace: () => {}, fold: async (rows) => [...rows] };
+
+// A tab: a Mirror plus the rows its state was folded from, the snapshot its last page saw, and its fetch count.
 export class Tab {
     view: Row[] = [];
     snap: number[] = [];
-    readonly mirror: Mirror;
+    fetches = 0;
+    readonly mirror: Mirror<Row[], Row[]>;
     readonly fetch: Fetch;
 
-    constructor(replica: Replica, server: Server, delay: () => Promise<void> = async () => {}) {
+    constructor(replica: Replica<Row[], Row[]>, server: Server, delay: () => Promise<void> = async () => {}) {
         this.mirror = new Mirror(replica, {
-            replace: (rows) => void (this.view = [...rows]),
-            extend: (rows) => void this.view.push(...rows),
+            replace: (rows = []) => void (this.view = [...rows]),
+            fold: async (rows) => (this.view.push(...rows), [...rows]),
         });
         this.fetch = async (cursor) => {
+            this.fetches++;
             await delay();
             const { snap, ...page } = server.page(cursor);
             if (page.total !== undefined) this.snap = snap;
@@ -122,7 +127,7 @@ export function rng(seed: number) {
 }
 
 // Two tabs on one replica (one handle each) race a writer and reloads; every sync must show its snapshot.
-export async function randomSchedules(seeds: number, replicas: (seed: number) => Promise<[Replica, Replica]>) {
+export async function randomSchedules(seeds: number, replicas: (seed: number) => Promise<[Replica<Row[], Row[]>, Replica<Row[], Row[]>]>) {
     for (let seed = 1; seed <= seeds; seed++) {
         const rand = rng(seed);
         const server = new Server(1 + Math.floor(rand() * 3));
@@ -153,7 +158,8 @@ export async function randomSchedules(seeds: number, replicas: (seed: number) =>
             await tab.sync();
             assert.deepEqual(seqs(tab.view), sorted(server.committed), `seed ${seed}`);
         }
-        const { rows } = await handles[0].load();
-        assert.deepEqual(seqs(rows), sorted(server.committed), `seed ${seed}`);
+        const { head, state } = await handles[0].load();
+        assert.deepEqual(seqs(state ?? []), sorted(server.committed), `seed ${seed}`);
+        assert.equal(head.count, server.committed.size, `seed ${seed}`);
     }
 }
