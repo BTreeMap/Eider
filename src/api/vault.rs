@@ -5,7 +5,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
-use super::{ApiError, Session};
+use super::{ApiError, SessionCookie};
 use crate::app::App;
 use crate::db::items::{self, Item, Page};
 
@@ -33,7 +33,7 @@ pub struct PageBody {
 
 pub async fn page(
     State(app): State<Arc<App>>,
-    Session(user): Session,
+    SessionCookie(user): SessionCookie,
     Query(q): Query<PageQuery>,
 ) -> Result<Json<PageBody>, ApiError> {
     let after = match q.cursor {
@@ -67,7 +67,7 @@ pub struct PutItem {
 
 pub async fn put(
     State(app): State<Arc<App>>,
-    Session(user): Session,
+    SessionCookie(user): SessionCookie,
     Json(req): Json<PutItem>,
 ) -> Result<StatusCode, ApiError> {
     if req.ciphertext.is_empty() || req.ciphertext.len() > MAX_CIPHERTEXT_LEN {
