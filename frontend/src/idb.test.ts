@@ -12,7 +12,7 @@ const alice = username("alice")!;
 
 const change = (token: string, first = 0): Log => {
     const log = emptyLog();
-    log.accounts.set(alice, { fields: { token }, ivs: [token], first });
+    log.accounts.set(alice, { fields: { token }, ivs: new Set([token]), first });
     return log;
 };
 
@@ -20,14 +20,13 @@ const change = (token: string, first = 0): Log => {
 function asRows(r: Replica<Log, Log>): Replica<Row[], Row[]> {
     const log = (rows: readonly Row[]) => {
         const l = emptyLog();
-        for (const x of rows) l.accounts.set(username(`u${x.ciphertext}`)!, { fields: {}, ivs: [x.ciphertext], first: Number(x.ciphertext) });
+        for (const x of rows) l.accounts.set(username(`u${x.ciphertext}`)!, { fields: {}, ivs: new Set([x.ciphertext]), first: Number(x.ciphertext) });
         return l;
     };
     return {
         load: async () => {
             const { head, state } = await r.load();
-            const seqs = [...(state?.accounts.values() ?? [])].map((e) => Number(e.ivs[0]));
-            return { head, state: seqs.sort((a, b) => a - b).map(row) };
+            return { head, state: [...(state?.accounts.values() ?? [])].map((e) => row(e.first!)) };
         },
         commit: (from, rows, cursor, count) => r.commit(from, log(rows), cursor, count),
         reset: () => r.reset(),
@@ -46,13 +45,13 @@ test("a commit lands only against the current head", async () => {
     assert.equal(await r.commit(empty.head, change("t2"), "3", 3), null, "a stale head writes nothing");
     const after = await r.load();
     assert.deepEqual(after.head, h1);
-    assert.deepEqual(after.state?.accounts.get(alice), { fields: { token: "t1" }, ivs: ["t1"], first: 0 });
+    assert.deepEqual(after.state?.accounts.get(alice), { fields: { token: "t1" }, ivs: new Set(["t1"]), first: 0 });
 });
 
-test("a load lists items in the order they joined, not by key", async () => {
+test("a load lists items in the order they joined, not by key, with no sort", async () => {
     const r = idb.replica(await idb.open(fresh()));
     const log = emptyLog();
-    for (const [name, first] of [["alice", 7], ["zed", 3], ["bob", 5]] as const) log.accounts.set(username(name)!, { fields: {}, ivs: [], first });
+    for (const [name, first] of [["alice", 7], ["zed", 3], ["bob", 5]] as const) log.accounts.set(username(name)!, { fields: {}, ivs: new Set(), first });
     await r.commit((await r.load()).head, log, "8", 8);
     assert.deepEqual([...(await r.load()).state!.accounts.keys()], ["zed", "bob", "alice"]);
 });
@@ -114,12 +113,12 @@ test("the browser keeps one vault: tidy deletes every other Eider database", asy
     (await idb.open(me)).close();
     (await idb.open(other)).close();
     await idb.kept.clear(); // creates "eider", the keys database
-    await make("eider-1f0c2b8e-0000-4000-8000-000000000000");
+    await make(`eider-vault-${me}`); // an older layout
     await make("unrelated");
     await idb.tidy(me);
     const left = await names();
-    assert.ok(left.includes("eider") && left.includes(`eider-vault-${me}`) && left.includes("unrelated"));
-    assert.ok(!left.includes(`eider-vault-${other}`) && !left.includes("eider-1f0c2b8e-0000-4000-8000-000000000000"));
+    assert.ok(left.includes("eider") && left.includes(idb.vaultName(me)) && left.includes("unrelated"));
+    assert.ok(!left.includes(idb.vaultName(other)) && !left.includes(`eider-vault-${me}`));
 });
 
 test("an open vault steps aside when its database is deleted", async () => {
@@ -129,7 +128,7 @@ test("an open vault steps aside when its database is deleted", async () => {
     const close = db.close.bind(db);
     db.close = () => ((closed = true), close());
     await new Promise<void>((resolve, reject) => {
-        const req = indexedDB.deleteDatabase(`eider-vault-${user}`);
+        const req = indexedDB.deleteDatabase(idb.vaultName(user));
         req.onblocked = () => reject(new Error("delete blocked"));
         req.onsuccess = () => resolve();
     });

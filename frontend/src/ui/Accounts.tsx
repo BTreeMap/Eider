@@ -37,7 +37,7 @@ export function Accounts({ vault, snap, adding, onDone }: { vault: Vault; snap: 
         <ul className="grid grid-cols-1 gap-3">
             {accounts.map((a) => (
                 <li key={a.username}>
-                    <AccountRow vault={vault} account={a} aliases={snap.aliases.filter((x) => x.account === a.username).length} />
+                    <AccountRow vault={vault} account={a} aliases={snap.counts.get(a.username) ?? 0} />
                 </li>
             ))}
         </ul>

@@ -1,17 +1,20 @@
 import type { Head, Replica } from "./lib/sync.ts";
-import { SCHEMA, type Entry, type Log, type Row } from "./lib/vault.ts";
+import { SCHEMA, type Log, type Row } from "./lib/vault.ts";
 import type { Keys } from "./vault.ts";
 
 // One database for the user who unlocked here: the folded vault, which the next sync can always rebuild, and
-// the outbox of unsent edits, in arrival order. "eider" beside it keeps the unlocked keys.
-const vaultName = (userId: string) => `eider-vault-${userId}`;
+// the outbox of unsent edits, in arrival order. "eider" beside it keeps the unlocked keys. The name carries the
+// layout: a new layout is a new database, and tidy deletes the old one.
+export const vaultName = (userId: string) => `eider-vault-v2-${userId}`;
 const FOLD = ["accounts", "aliases", "meta"];
 
 export function open(userId: string): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
         const req = indexedDB.open(vaultName(userId), 1);
         req.onupgradeneeded = () => {
-            for (const s of FOLD) req.result.createObjectStore(s);
+            // Indexed by first, so a load reads items in the order they joined, with no sort.
+            for (const s of ["accounts", "aliases"]) req.result.createObjectStore(s).createIndex("first", "first");
+            req.result.createObjectStore("meta");
             req.result.createObjectStore("outbox", { autoIncrement: true });
         };
         req.onsuccess = () => {
@@ -65,15 +68,12 @@ const meta = (cursor: string | null, count: number): Meta => ({ cursor, count, t
 
 const headOf = ({ cursor, count, tag }: Meta): Head => ({ cursor, count, tag });
 
-function readAll(store: IDBObjectStore): () => Map<IDBValidKey, unknown> {
-    const keys = store.getAllKeys();
-    const values = store.getAll();
+// Keys and values from one store or index, in its order.
+function readAll(from: IDBObjectStore | IDBIndex): () => Map<IDBValidKey, unknown> {
+    const keys = from.getAllKeys();
+    const values = from.getAll();
     return () => new Map(keys.result.map((k, i) => [k, values.result[i]]));
 }
-
-// Records come back by key; the fold's maps iterate in the order items joined.
-const joined = (records: Map<IDBValidKey, unknown>) =>
-    new Map([...(records as Map<IDBValidKey, Entry<object>>)].sort(([, a], [, b]) => a.first! - b.first!));
 
 // The fold, one record per item. A fold built from another field set is reset, then rebuilt by sync.
 export function replica(db: IDBDatabase): Replica<Log, Log> {
@@ -86,9 +86,9 @@ export function replica(db: IDBDatabase): Replica<Log, Log> {
     const load = async (): Promise<{ head: Head; state?: Log }> => {
         const read = await transact(db, FOLD, "readonly", (t) => {
             const head = t.objectStore("meta").get("head");
-            const accounts = readAll(t.objectStore("accounts"));
-            const aliases = readAll(t.objectStore("aliases"));
-            return () => ({ head: head.result as Meta | undefined, state: { accounts: joined(accounts()), aliases: joined(aliases()) } as Log });
+            const accounts = readAll(t.objectStore("accounts").index("first"));
+            const aliases = readAll(t.objectStore("aliases").index("first"));
+            return () => ({ head: head.result as Meta | undefined, state: { accounts: accounts(), aliases: aliases() } as Log });
         });
         if (read.head?.schema === SCHEMA) return { head: headOf(read.head), state: read.state };
         await reset();
