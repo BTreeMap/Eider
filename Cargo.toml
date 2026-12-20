@@ -19,7 +19,7 @@ clap = { version = "4", features = ["derive"] }
 getrandom = "0.4"
 governor = "0.10"
 hpke = { version = "0.15", default-features = false, features = ["alloc", "getrandom", "x25519", "hkdfsha2", "aes"] }
-mimalloc = "0.1"
+mimalloc = { git = "https://github.com/microsoft/mimalloc", tag = "v3.7.2" }
 mime_guess = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "http2"] }
 rust-embed = "8"
