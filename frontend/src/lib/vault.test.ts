@@ -66,7 +66,7 @@ test("aliases and accounts archive independently; archiving changes no other fie
     assert.equal(parsePatch(JSON.stringify({ alias: quiet, set: { archived: "yes" } })), null);
 });
 
-test("account notes live in label, so names stored there before show as notes; signing in keeps them", () => {
+test("account notes live in label and survive signing in again", () => {
     const s = fold({ account: alice, set: { token: "t", label: "Device: ArkPadR" } }, signIn({ username: alice, token: "t2", email: "" }));
     assert.deepEqual(s.accounts.get(alice), { username: alice, token: "t2", email: "", label: "Device: ArkPadR", archived: false });
     assert.deepEqual(parsePatch(JSON.stringify({ account: alice, set: { label: "Work" } })), { account: alice, set: { label: "Work" } });

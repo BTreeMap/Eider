@@ -2,7 +2,11 @@
 
 Eider = self-hosted DuckDuckGo Email Protection panel. Rust/Axum server, React/Vite frontend embedded via `rust-embed`, PostgreSQL 18+ only. Goal: keep user's alias list private from server that stores it.
 
-Docs split. README: users and operators, humanized prose, no implementation detail. This file: everything needed to change code, caveman.
+## Docs
+
+- README: users and operators, humanized prose, no implementation detail. This file: what next code change needs, caveman. `verify/README.md`: what proofs show and assume.
+- Docs and comments state current truth only. No history: no "was", "previously", "reused", "no longer", no decision dates, no story of how code got here. Git keeps history.
+- Line stays only while next change needs it. Settled or stale = delete. Change = edit line in place, never append correction.
 
 ## Principles
 
@@ -21,30 +25,30 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Browser holds every key. PRF (salt SHA-256("eider prf v1")) → HKDF ("eider kek v1") → KEK. KEK wraps one random DEK per user (AES-KW). DEK seals rows: AES-256-GCM, random 96-bit IV, AAD = user id, plaintext padded to 256-byte buckets.
 - Server never sees plaintext, PRF output, KEK or DEK. Build passkey JSON sent to server field by field.
 - Identity lives inside plaintext (alias `Address`, account `Username`); no ids or versions outside ciphertext. Padding makes create, edit, status, sign-in rows same size.
-- DuckDuckGo calls always send real DuckDuckGo Android app User-Agent (`USER_AGENT` in `ddg.rs`, app's legacy format with `DuckDuckGo/5`). Never custom UA.
-- Relay: DuckDuckGo refuses browser calls, so server relays. Access token and passphrase sealed with HPKE (RFC 9180) to server key; username, alias address, status answer travel clear. Status endpoint sets forwarding (DuckDuckGo `PUT email/addresses`): requested `active` sealed with token, so proxy cannot flip it. Relay keeps nothing. `seal::tests::opens_browser_envelope` pins envelope; changed on purpose = regenerate from `frontend/src/lib/seal.ts`.
-- Crypto split: browser and wire = standard primitives (WebCrypto, HPKE). Server-internal hash, MAC, KDF = BLAKE3; every server key via `blake3::derive_key` from `EIDER_SERVER_SECRET` (`keys.rs`).
 - Passkeys only way in. No recovery code, no bypass.
-- Stay unlocked (device switch, default on): unlock stores keys in IndexedDB (`kept`), CryptoKeys non-extractable; page load reopens vault from them before first render. Delete on Lock, switch off, or 401 at reopen (`Vault.open` rethrows unauthorized; other errors show cached vault).
+- Stay unlocked (device switch, default on): unlock stores non-extractable CryptoKeys in IndexedDB (`kept`); page load reopens vault from them before first render. Delete on Lock, switch off, or 401 at reopen (`Vault.open` rethrows unauthorized; other errors show cached vault).
+- Crypto split: browser and wire = standard primitives (WebCrypto, HPKE). Server-internal hash, MAC, KDF = BLAKE3; every server key via `blake3::derive_key` from `EIDER_SERVER_SECRET` (`keys.rs`).
+- Relay: DuckDuckGo refuses browser calls, so server relays, keeps nothing. HPKE (RFC 9180) to server key seals access token, passphrase, and requested `active` (proxy cannot flip forwarding). Username, alias address, status answer travel clear. `seal::tests::opens_browser_envelope` pins envelope; change on purpose = regenerate from `frontend/src/lib/seal.ts`.
+- DuckDuckGo calls always send real DuckDuckGo Android app User-Agent (`USER_AGENT` in `ddg.rs`). Never custom UA.
 
 ## 2. Stored data never breaks
 
-- Deployment exists (owner confirmed 2026-12-19). Never edit applied migration (checksum stops boot). Schema change = new numbered migration. Any other persistent change: old data stays readable.
+- Live deployments exist. Never edit applied migration (checksum stops boot); schema change = new numbered migration. Every other persistent change keeps old data readable.
 - Persistent formats: schema; `Patch` JSON and fold rules; padding, AAD; PRF salt, HKDF info, AES-KW; IndexedDB stores (outbox survives upgrades; db `eider`, store `keys`, record `unlocked`); stored `Passkey` JSON (fixtures `src/db/fixtures/`); rpId.
-- Rows append-only. Triggers forbid UPDATE, DELETE, TRUNCATE on `items`; DELETE, TRUNCATE on `credentials`. Only exception: `users::purge` sets `eider.purge` = user id for its transaction, trigger then allows DELETE of that user's rows. Purge locks `items` and `credentials` SHARE first, so a racing append or added passkey waits, then finds no passkey. Nothing else sets `eider.purge`.
-- Save = append one `Patch`: `{"alias"|"account": id, "set": {changed fields}}`. Send changed fields only.
-- Fold (`apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored. Fields only added, never retyped: new meaning = new name. Known account signed in again: send fresh credentials only (`signIn`).
+- Rows append-only. Triggers forbid UPDATE, DELETE, TRUNCATE on `items`; DELETE, TRUNCATE on `credentials`. Only exception: `users::purge` sets `eider.purge` = user id for its transaction; trigger then allows DELETE of that user's rows. Purge first locks `items`, `credentials` SHARE, so racing append or added passkey waits, then finds no passkey. Nothing else sets `eider.purge`.
+- Save = append one `Patch`: `{"alias"|"account": id, "set": {changed fields}}`, changed fields only. Known account signed in again: send fresh credentials only (`signIn`).
+- Fold (`apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored.
+- Fields never removed or retyped. Any new use of field must read every stored value right.
 - Row applies once, at first arrival of its IV (`firstArrivals`). Retries and replays change nothing.
 - Sync: page rows plus cursor saved in one IndexedDB transaction, only if head tag unchanged (`Replica.append`). Never split. Rejected cursor (400 `cursor`) or count mismatch = reset once (`CursorRejected`). View = fold over server rows, then sent, then outbox.
 - `seq` stays server-side except inside signed cursor; client keeps order via auto-increment IndexedDB keys. README restore step moves `seq` past old values so clients reset; keep it valid.
-- Deactivate and reactivate go through DuckDuckGo; its answer saved as alias `active` on permanent record.
 
 ## 3. Server keeps no session or request state
 
 - Ceremonies, sessions, cursors, invites = signed tokens (`token.rs`): base64url(json ‖ 16-byte keyed BLAKE3 MAC), one key per purpose, optional expiry.
 - Session issued only right after passkey assertion, never refreshed; carries `iat`; cookie HttpOnly, SameSite=Strict, 30 days. Counts only while its user has active passkey (`signed_in`); append checks same in its statement.
-- Add or revoke passkey needs session younger than `FRESH_TTL` (2 min, `FreshSession`). Reauth = ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps old session. One active passkey always remains. Prompt and ceremony token share `CEREMONY_TTL` (30 s).
-- Registration ceremony records `Enroll`: new user (invite) or added passkey. Added passkey inserted only while user still has active passkey (`credentials::insert`).
+- Add or revoke passkey needs session younger than `FRESH_TTL` (2 min, `FreshSession`). Reauth = ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps current session. One active passkey always remains. Prompt and ceremony token share `CEREMONY_TTL` (30 s).
+- Registration ceremony carries `Enroll`: new user (invite) or added passkey. Added passkey inserted only while user still has active passkey (`credentials::insert`).
 - Signature counters irrelevant (synced passkeys report 0). Never store, never check.
 - No users table: user = `user_id` on credential rows. Each invite use mints new user; invite reusable until expiry.
 - Admin CLI `eider users list|delete` needs only `DATABASE_URL`. Strip control characters from passkey names before printing.
@@ -52,7 +56,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 ## 4. Authority lives in types
 
 - `UserId` built only in `auth`; vault queries take `UserId`. `Asserted` built only by `verify_login`/`verify_registration`; cookie only via `issue_session(&Asserted)`. No new constructors outside `auth`; test-only ones behind `integration` feature.
-- Invalid states unrepresentable. `Address`, `Username` branded, built only via `address()`, `username()`. Username = `[a-z0-9_]` (rule in DuckDuckGo's extension), alias local part = `[a-z0-9-]`; server checks same (`duck_local`).
+- Invalid states unrepresentable. `Address`, `Username` branded, built only via `address()`, `username()`. Username = `[a-z0-9_]` (DuckDuckGo extension's rule), alias local part = `[a-z0-9-]`; server checks same (`duck_local`).
 
 ## 5. Claims that matter are machine-checked
 
@@ -66,8 +70,8 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Comments rare: only what code cannot say. No doc comments restating names. Files small, single-purpose.
 - Dependencies latest stable. Official actions pinned to `v{major}`.
 - `frontend/src/lib/` = pure core: imports nothing outside itself (npm fine), `.ts` extensions, runs under `node --test`.
-- Every query uses index: `credentials` PK `id` (unique across users, per WebAuthn), `credentials_user`, `items` PK (`user_id`, `seq`). Checked with EXPLAIN at 20k users, 400k rows. New query: check plan; new index only if it needs one.
-- Image = `scratch` plus static musl `/eider` plus CA bundle, one layer, uid 65532, read-only, no capabilities. arm64 non-PIE (Rust aarch64 musl lacks static-pie); accepted, keep musl. New runtime file only if binary cannot run without it.
+- Every query uses index: `credentials` PK `id` (unique across users, per WebAuthn), `credentials_user`, `items` PK (`user_id`, `seq`). New query: EXPLAIN on seeded data (20k users, 400k rows) must show index use; new index only if plan needs one.
+- Image = `scratch` plus static musl `/eider` plus CA bundle, one layer, uid 65532, read-only, no capabilities. Keep musl even though arm64 build is non-PIE (Rust aarch64 musl lacks static-pie). New runtime file only if binary cannot run without it.
 
 ## 7. UI calm, exact, consistent
 
@@ -79,7 +83,7 @@ Look:
 - Transient state never moves page. Save status in header: hidden until save takes over 1.5 s (CSS delay, no timers); failed save = amber "Not saved", tap retries. Busy button swaps icon for spinner, label stays. Spinners `motion-safe`.
 
 Words:
-- Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename. Account "Notes" (field `label`, reused on purpose: names stored there before show as notes) = user's own reminder (e.g. device), shown only on account card, never in place of address. Alias; create = "New alias"; label shown as "Site", beside "Notes". Passkey has "Name". Status words from `statusText` only.
+- Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename; field `label` shown as "Notes" = user's own reminder (e.g. device), only on account card, never in place of address. Alias: create = "New alias"; field `label` shown as "Site", beside "Notes". Passkey has "Name". Status words from `statusText` only.
 - Voice = README voice: speak to "you", plain verbs, short sentences, say what user gets or what to do next. No jargon user did not type (PRF only as named cause). No tab names in messages (nav has no text).
 - Shapes: title = noun phrase, no period. Button = verb + object. Switch label = what Eider does (verb phrase); select label = noun. Every settings row has one-sentence hint: what user will notice. Note, hint, error = full sentence with period. Error = what to do; examples as "like github.com". Same word for same thing everywhere ("web address", label, hint and error alike).
 
@@ -89,9 +93,9 @@ Controls:
 - Forms: `Field` label via `htmlFor`; suffix and hint via `aria-describedby`, never inside `<label>`. Primary action full width; quiet secondary actions centered below. Duck address: user types username, `@duck.com` fixed suffix.
 
 Behavior:
-- Picker only with more than one active account; alias rows name account only with more than one account. Picker default: Settings pin, else this device's last pick, else account of newest alias.
+- Picker only with more than one unarchived account; alias rows name account only with more than one account. Picker default: Settings pin, else this device's last pick, else account of newest alias.
 - Archive hides, nothing more: no DuckDuckGo call, archived aliases still forward. Alias and account archive independently: archived account leaves picker and account list; its aliases stay as they are. Archived items below list behind `Disclosure` ("N archived"), open at start only when nothing else to show. Search covers them. All accounts archived: New alias says so, links to accounts.
-- Status tag = DuckDuckGo's last answer, static; updates on deactivate or reactivate. Power icon toggles; hidden when alias not on account.
+- Status tag = alias `active`, DuckDuckGo's last answer, static. Set only by New alias (`true`), deactivate, reactivate. Power icon toggles; hidden when alias not on account.
 - Confirm via `useConfirm`: one modal `<dialog>`; Escape, backdrop, Cancel = no. Asks before archiving ("Don't ask again" turns off switch `archive`), deactivating, revoking passkey. Destructive ask (deactivate, revoke): `danger` tone, focus starts on Cancel, always asks, never skippable. Undo actions (unarchive, reactivate) never ask. No native `confirm()`.
 - Opinionated behavior = per-device preference with control in Settings "This device"; never synced, never vault data. `local.ts` keys: `stay`, `prompt`, `sites`, `archive` (on unless "off"); `returning` (prompt on load, not after Lock; dismissed prompt leaves button, no error); `account.<userId>` (last pick); `pin.<userId>` (fixed default; picks then not remembered).
 - Site check (switch `sites`, default on): Site must be what browser accepts as host of `https://<site>/` (`webAddress`). Pasted link keeps host; stored as typed, lowercased, never parser's rewrite (no punycode). Only edits made on this device checked, on blur or New alias, never while typing; synced values shown as is. Empty allowed. Off = free text, no cleanup.
@@ -129,7 +133,7 @@ Cargo embeds `frontend/dist` as built: run `npm run build` first, else server se
 
 ## Commits
 
-Conventional Commits. Imperative, capitalized subject, 70 characters max. Body wrapped at 72, says why. See `git-commit` skill in [BTreeMap/SKILLs](https://github.com/BTreeMap/SKILLs) (not vendored: repo uses SHA-256 objects, cannot hold SHA-1 submodule). Small commits, each one builds. End every commit with:
+Conventional Commits. Imperative, capitalized subject, 70 characters max. Body wrapped at 72, says why. See `git-commit` skill in [BTreeMap/SKILLs](https://github.com/BTreeMap/SKILLs) (not vendored: SHA-256 repo cannot hold SHA-1 submodule). Small commits, each one builds. End every commit with:
 
 ```text
 Co-authored-by: Joe Fang <25814618+MinecraftFuns@users.noreply.github.com>
