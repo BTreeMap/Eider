@@ -31,6 +31,11 @@ const SECRET: &[u8] = b"integration-secret-0123456789abcdef";
 
 static SCHEMA: Once = Once::new();
 
+// A whole-table lock (purge, TRUNCATE) waits for every open transaction on the table, and later writes
+// queue behind it. A test that keeps a transaction open while it runs other statements would then wait
+// on itself; it holds this, as do the tests that lock whole tables.
+static TABLES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn database_url() -> String {
     std::env::var("DATABASE_URL").expect("DATABASE_URL")
 }
@@ -152,6 +157,7 @@ impl Harness {
 
 #[tokio::test]
 async fn schema_is_append_only() {
+    let _tables = TABLES.lock().await;
     let h = Harness::new().await;
     let (user, cookie) = h.member().await;
     let (s, _) = h
@@ -365,6 +371,7 @@ async fn seqs_after(db: &PgPool, user: Uuid, after: i64) -> Vec<i64> {
 // committed, so that cannot happen.
 #[tokio::test]
 async fn appends_show_in_seq_order() {
+    let _tables = TABLES.lock().await;
     use eider::db::items::append;
     let h = Harness::new().await;
     let db = &h.app.db;
@@ -988,6 +995,7 @@ async fn passkeys_rename_with_an_ordinary_session() {
 
 #[tokio::test]
 async fn deleting_a_user_removes_its_rows_and_sessions() {
+    let _tables = TABLES.lock().await;
     use eider::db::users::{list, purge};
     let h = Harness::new().await;
     let (gone, cookie) = h.member().await;

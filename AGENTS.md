@@ -68,6 +68,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Models in `verify/` mirror code: TLA+ (`Sync`, `Revoke`), ProVerif (`vault`, `auth`, `relay`). Change auth flow, relay sealing, revoke SQL, page query or sync: update model same commit, run `verify/run.sh`. Each model keeps broken variant that must fail. Model may accept more than code, never less.
 - Time and input checks = small pure fn plus Kani harness plus `kani::cover!` (`fresh_at`, `expiry`, `live`, `split_tag`, `within_window`, `duck_local`).
 - Sync tests (`frontend/src/lib/sync.test.ts`, `frontend/src/idb.test.ts`) mirror `Sync.tla`.
+- Integration tests share one database, run in parallel. Test that locks whole table (purge, TRUNCATE), or keeps transaction open while running other statements: hold `TABLES` first, else waits on itself.
 - Frontend tests: one file per module (`x.test.ts` beside `x.ts`). Test each behavior once, at lowest layer that has it. e2e (`e2e/passkey.mjs`) only for what needs real browser, server or passkey. Check that something does not happen = first wait for moment it would.
 
 ## 6. Least code, least runtime
