@@ -115,10 +115,25 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+      # Kani compiles every dependency itself. Start from main's newest build; cargo redoes what is stale.
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target/kani
+          key: kani-${{ github.run_id }}
+          restore-keys: kani-
       - uses: model-checking/kani-github-action@v1
         with:
           command: verify/run.sh
           args: kani
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target/kani
+          key: kani-${{ github.run_id }}
 
   frontend:
     name: Frontend (lint, test, build)
