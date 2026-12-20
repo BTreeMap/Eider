@@ -1,5 +1,5 @@
 import type { Head, Replica } from "./lib/sync.ts";
-import { SCHEMA, type Log, type Row } from "./lib/vault.ts";
+import { SCHEMA, type Entry, type Log, type Row } from "./lib/vault.ts";
 import type { Keys } from "./vault.ts";
 
 // One database for the user who unlocked here: the folded vault, which the next sync can always rebuild, and
@@ -71,6 +71,10 @@ function readAll(store: IDBObjectStore): () => Map<IDBValidKey, unknown> {
     return () => new Map(keys.result.map((k, i) => [k, values.result[i]]));
 }
 
+// Records come back by key; the fold's maps iterate in the order items joined.
+const joined = (records: Map<IDBValidKey, unknown>) =>
+    new Map([...(records as Map<IDBValidKey, Entry<object>>)].sort(([, a], [, b]) => a.first! - b.first!));
+
 // The fold, one record per item. A fold built from another field set is reset, then rebuilt by sync.
 export function replica(db: IDBDatabase): Replica<Log, Log> {
     const reset = () =>
@@ -84,7 +88,7 @@ export function replica(db: IDBDatabase): Replica<Log, Log> {
             const head = t.objectStore("meta").get("head");
             const accounts = readAll(t.objectStore("accounts"));
             const aliases = readAll(t.objectStore("aliases"));
-            return () => ({ head: head.result as Meta | undefined, state: { accounts: accounts(), aliases: aliases() } as Log });
+            return () => ({ head: head.result as Meta | undefined, state: { accounts: joined(accounts()), aliases: joined(aliases()) } as Log });
         });
         if (read.head?.schema === SCHEMA) return { head: headOf(read.head), state: read.state };
         await reset();

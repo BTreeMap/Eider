@@ -24,10 +24,11 @@ export interface Replica<S, C> {
     reset(): Promise<void>;
 }
 
-// The tab's own state: replaced on load; fold applies a page and returns what it changed.
+// The tab's own state: replaced on load; fold applies a page whose first row sits at server position `at`,
+// and returns what it changed.
 export interface Sink<S, C> {
     replace(state?: S): void;
-    fold(rows: readonly Row[]): Promise<C>;
+    fold(rows: readonly Row[], at: number): Promise<C>;
 }
 
 export type Fetch = (cursor: string | null) => Promise<Page>;
@@ -94,7 +95,7 @@ export class Mirror<S, C> {
             if (page.total === undefined && page.items.length === 0) throw new Error("The server sent an empty page. Reload to try again.");
             let next: Head | null;
             try {
-                next = await this.replica.commit(head, await this.sink.fold(page.items), page.cursor, head.count + page.items.length);
+                next = await this.replica.commit(head, await this.sink.fold(page.items, head.count), page.cursor, head.count + page.items.length);
             } catch (e) {
                 this.head = null; // the sink holds a page the replica may lack: reload before syncing again
                 throw e;

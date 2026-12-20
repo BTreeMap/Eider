@@ -36,14 +36,14 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 
 - Live deployments exist. Never edit applied migration (checksum stops boot); schema change = new numbered migration. Every other persistent change keeps old data readable.
 - Persistent formats: schema; `Patch` JSON and fold rules; padding, AAD; PRF salt, HKDF info, AES-KW; stored `Passkey` JSON (fixtures `src/db/fixtures/`); rpId; IndexedDB db `eider`, store `keys`, record `unlocked`.
-- Device database `eider-vault-<userId>` disposable, never migrated: `accounts`, `aliases` (one `Entry` per item: fields plus IVs of its rows), `meta` (head plus `SCHEMA`), `outbox`. Fold rebuilt from server when missing or built from other field set. Layout change = new database name. Open runs `idb.tidy`: browser keeps one vault, every other Eider database deleted.
+- Device database `eider-vault-<userId>` disposable, never migrated: `accounts`, `aliases` (one `Entry` per item: fields, IVs of its rows, `first` = server position of its first row; load sorts by it), `meta` (head plus `SCHEMA`), `outbox`. Fold rebuilt from server when missing or built from other field set. Layout change = new database name. Open runs `idb.tidy`: browser keeps one vault, every other Eider database deleted.
 - Rows append-only. Triggers forbid UPDATE, DELETE, TRUNCATE on `items`; DELETE, TRUNCATE on `credentials`. Only exception: `users::purge` sets `eider.purge` = user id for its transaction; trigger then allows DELETE of that user's rows. Purge first locks `items`, `credentials` SHARE, so racing append or added passkey waits, then finds no passkey. Nothing else sets `eider.purge`.
 - Save = append one `Patch`: `{"alias"|"account": id, "set": {changed fields}}`, changed fields only. Known account signed in again: send fresh credentials only (`signIn`).
 - Fold (`fold`, `apply`, `view`) in server order: field takes newest value; alias `account`, `created` keep first. Item shows once complete (account: `token`; alias: `account`, `created`). Row accepted or skipped whole (`parsePatch`); unknown fields and kinds ignored.
 - Fields never removed or retyped. Any new use of field must read every stored value right.
 - Row applies once: item keeps IVs of its rows, repeated IV changes nothing (`apply`). Retries and replays change nothing.
 - Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Failed commit: next sync reloads. Rejected cursor (400 `cursor`) or count mismatch = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
-- `seq` stays server-side except inside signed cursor; client keeps order via auto-increment IndexedDB keys. README restore step moves `seq` past old values so clients reset; keep it valid.
+- `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). README restore step moves `seq` past old values so clients reset; keep it valid.
 
 ## 3. Server keeps no session or request state
 
@@ -96,6 +96,7 @@ Controls:
 - Forms: `Field` label via `htmlFor`; suffix and hint via `aria-describedby`, never inside `<label>`. Primary action full width; quiet secondary actions centered below. Duck address: user types username, `@duck.com` fixed suffix.
 
 Behavior:
+- List order = server row order, same on every device, never clocks or names (`view`): accounts as they joined, aliases newest first, pending saves on top. Edits never move items.
 - Picker only with more than one unarchived account; alias rows name account only with more than one account. Picker default: Settings pin, else this device's last pick, else account of newest alias.
 - Archive hides, nothing more: no DuckDuckGo call, archived aliases still forward. Alias and account archive independently: archived account leaves picker and account list; its aliases stay as they are. Archived items below list behind `Disclosure` ("N archived"), open at start only when nothing else to show. Search covers them. All accounts archived: New alias says so, links to accounts.
 - Status tag = alias `active`, DuckDuckGo's last answer, static. Set only by New alias (`true`), deactivate, reactivate. Power icon toggles; hidden when alias not on account.
