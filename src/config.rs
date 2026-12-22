@@ -1,6 +1,7 @@
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use anyhow::{Context, Result, bail};
+use tokio::net::TcpSocket;
 use webauthn_rs::prelude::Url;
 
 const MIN_SECRET_LEN: usize = 32;
@@ -19,7 +20,10 @@ impl Config {
         Ok(Self {
             database_url: require("DATABASE_URL")?,
             database_max_connections: parse_or("DATABASE_MAX_CONNECTIONS", 8)?,
-            listen_addr: parse_or("EIDER_LISTEN_ADDR", "0.0.0.0:8080".parse()?)?,
+            listen_addr: or_ipv4(parse_or(
+                "EIDER_LISTEN_ADDR",
+                (Ipv6Addr::UNSPECIFIED, 8080).into(),
+            )?),
             rp_id: require("EIDER_RP_ID")?,
             origin: require("EIDER_ORIGIN")?
                 .parse()
@@ -27,6 +31,15 @@ impl Config {
             secret: secret_from_env()?,
         })
     }
+}
+
+// `[::]` takes IPv4 connections too. A kernel without IPv6 cannot open such a socket, and there `0.0.0.0` is
+// every interface.
+fn or_ipv4(addr: SocketAddr) -> SocketAddr {
+    if addr.ip() == Ipv6Addr::UNSPECIFIED && TcpSocket::new_v6().is_err() {
+        return (Ipv4Addr::UNSPECIFIED, addr.port()).into();
+    }
+    addr
 }
 
 pub fn secret_from_env() -> Result<Vec<u8>> {
@@ -51,5 +64,27 @@ where
     match std::env::var(name) {
         Ok(v) if !v.is_empty() => v.parse().with_context(|| format!("invalid {name}")),
         _ => Ok(default),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{TcpListener, TcpStream};
+
+    use super::or_ipv4;
+
+    #[test]
+    fn every_interface_takes_ipv4_with_or_without_ipv6() {
+        let listener = TcpListener::bind(or_ipv4("[::]:0".parse().unwrap())).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        TcpStream::connect(("127.0.0.1", port)).unwrap();
+    }
+
+    #[test]
+    fn a_chosen_address_is_kept() {
+        for text in ["127.0.0.1:8080", "0.0.0.0:8080", "[::1]:8080"] {
+            let addr = text.parse().unwrap();
+            assert_eq!(or_ipv4(addr), addr);
+        }
     }
 }
