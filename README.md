@@ -46,7 +46,7 @@ To upgrade, pull the new image and restart. The server migrates the database its
 | `EIDER_SERVER_SECRET` | yes | 32 bytes or more; every server key comes from it |
 | `EIDER_RP_ID` | yes | Passkey domain, e.g. `eider.example.com`. Permanent |
 | `EIDER_ORIGIN` | yes | Exact origin users load, e.g. `https://eider.example.com` |
-| `EIDER_LISTEN_ADDR` | no | Default `0.0.0.0:8080` |
+| `EIDER_LISTEN_ADDR` | no | Default `[::]:8080`: every interface, over IPv4 and IPv6 |
 | `DATABASE_MAX_CONNECTIONS` | no | Default `8` |
 
 ## Users
