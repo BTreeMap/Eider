@@ -5,7 +5,7 @@ import { newDek, sealItem } from "./crypto.ts";
 import { rng } from "./fake.ts";
 import { address, apply, emptyLog, Folded, fold, iv, MAX, parsePatch, searcher, signIn, username, view, type Address, type Alias, type Log, type Patch, type State, type Username } from "./vault.ts";
 
-const quiet = address("quiet-river")!;
+const quiet = address("quiet-river-stone")!;
 const alice = username("alice")!;
 const create: Patch = { alias: quiet, set: { account: alice, created: 1, label: "github.com", active: true } };
 const shown = (...rows: Patch[]) => {
@@ -19,8 +19,8 @@ test("usernames and addresses are normalized and validated", () => {
     assert.equal(username("al-ice"), null);
     assert.equal(username("joe_fang"), "joe_fang", "DuckDuckGo's extension accepts underscores in usernames");
     assert.equal(address("joe_fang"), null, "generated aliases never hold one");
-    assert.equal(address("Quiet-River"), "quiet-river@duck.com");
-    assert.equal(address("quiet-river@duck.com"), "quiet-river@duck.com");
+    assert.equal(address("Quiet-River-Stone"), "quiet-river-stone@duck.com");
+    assert.equal(address("quiet-river-stone@duck.com"), "quiet-river-stone@duck.com");
     assert.equal(address("bad local"), null);
 });
 
@@ -110,7 +110,7 @@ test("a row is accepted whole or skipped whole", () => {
     assert.equal(row({ alias: quiet, set: { label: 1 } }), null, "a known field with the wrong type");
     assert.equal(row({ alias: quiet, set: { label: "x", created: "1" } }), null, "one bad field skips the row");
     assert.equal(row({ alias: quiet, set: { account: "Alice" } }), null, "identities must be canonical");
-    assert.equal(row({ alias: "Quiet-River@duck.com", set: {} }), null);
+    assert.equal(row({ alias: "Quiet-River-Stone@duck.com", set: {} }), null);
     assert.equal(row({ alias: quiet, account: alice, set: {} }), null, "exactly one item");
     assert.equal(row({ note: "x", set: {} }), null, "unknown item kinds are skipped");
     assert.equal(row({ alias: quiet, set: [] }), null);

@@ -192,19 +192,19 @@ if ((await rows()) !== before + 1) throw new Error(`expected the outbox to send 
 step("an unsent edit waits in the outbox and goes out once on the next open");
 
 // DuckDuckGo is not here to answer, so its part of the relay is played by the test.
-await page.route("**/api/v1/ddg/generate", (r) => r.fulfill({ json: { address: "quiet-lake-42" } }));
+await page.route("**/api/v1/ddg/generate", (r) => r.fulfill({ json: { address: "quiet-lake-heron" } }));
 await page.route("**/api/v1/ddg/status", (r) => r.fulfill({ json: { active: false } }));
 await tab("Create").click();
 await field("Site").fill("https://shop.example/cart");
 await press("Create");
-await page.getByRole("heading", { name: "quiet-lake-42@duck.com" }).waitFor();
+await page.getByRole("heading", { name: "quiet-lake-heron@duck.com" }).waitFor();
 await press("Create another");
 await field("Site").waitFor();
 await synced();
 step("a new alias shows its address, and its site is cut from a pasted link");
 
 // A list looks as it did when the user comes back from one of its aliases.
-const row = page.getByRole("button", { name: "shop.example quiet-lake-42@duck.com" });
+const row = page.getByRole("button", { name: "shop.example quiet-lake-heron@duck.com" });
 await tab("Aliases").click();
 await page.getByRole("searchbox").fill("lake");
 await row.click();
@@ -222,7 +222,7 @@ step("back and forward move between screens, and history names no alias");
 await press("Write");
 await field("Recipient").fill("jane@example.com");
 const mail = await page.locator("main").getByRole("link", { name: "Write" }).getAttribute("href");
-if (mail !== "mailto:jane_at_example.com_quiet-lake-42@duck.com") throw new Error(`mail goes to ${mail}`);
+if (mail !== "mailto:jane_at_example.com_quiet-lake-heron@duck.com") throw new Error(`mail goes to ${mail}`);
 await press("More");
 await page.getByRole("menuitem", { name: "Deactivate" }).click();
 await dialog().getByRole("button", { name: "Cancel" }).click();
@@ -274,7 +274,7 @@ if (!/^eider-aliases-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename())
 const chunks = [];
 for await (const chunk of await download.createReadStream()) chunks.push(chunk);
 const csv = Buffer.concat(chunks).toString("utf8");
-if (!/^\uFEFFaddress,account,label,notes,created,status,archived\r\nquiet-lake-42@duck\.com,alice@duck\.com,shop\.example,Winter order,[^,]+,Inactive,no\r\n$/.test(csv)) throw new Error(`export content: ${JSON.stringify(csv)}`);
+if (!/^\uFEFFaddress,account,label,notes,created,status,archived\r\nquiet-lake-heron@duck\.com,alice@duck\.com,shop\.example,Winter order,[^,]+,Inactive,no\r\n$/.test(csv)) throw new Error(`export content: ${JSON.stringify(csv)}`);
 step("aliases export as a CSV file");
 
 await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: first.authenticatorId });
