@@ -4,7 +4,8 @@ Eider = self-hosted DuckDuckGo Email Protection panel. Rust/Axum server, React/V
 
 ## Docs
 
-- README: users and operators, humanized prose, no implementation detail. This file: what next code change needs, caveman. `verify/README.md`: what proofs show and assume.
+- README = front page for users and operators, humanized prose: what app is, pictures, first start, what user cannot undo, limits. Users, backups, settings = `docs/running.md`. No implementation detail in any of them. This file: what next code change needs, caveman. `verify/README.md`: what proofs show and assume.
+- `docs/light.webp`, `docs/dark.webp` = README pictures: two phone screens (390x660 at 2x) side by side, rounded, transparent around, WebP quality 80. Example data only, and names from outside services in their real shape. Shown screen changes = both pictures change, same PR.
 - Docs and comments state current truth only. No history: no "was", "previously", "reused", "no longer", no decision dates, no story of how code got here. Git keeps history.
 - Line stays only while next change needs it. Settled or stale = delete. Change = edit line in place, never append correction.
 
@@ -47,7 +48,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - One user's rows commit in seq order: `items::append` draws seq under per-user `pg_advisory_xact_lock`, held to commit. Sync rests on it: no row lands behind cursor, so page needs no count. Every insert into `items` goes through `append`; seq sequence stays CACHE 1.
 - Page = one statement: passkey check, cursor check, rows (`items::page`). `limit + 1` rows say `more`. Ends at `PAGE_ROWS` (1000) or once `PAGE_BYTES` (1 MiB) came before next row; first row always fits; cut row's ciphertext never read.
 - Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Empty page with same cursor writes nothing. Failed commit: next sync reloads. Refused cursor (400 `cursor`: secret changed, or cursor's row gone after restore) = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
-- `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). README restore step moves `seq` past old values, so no new row takes number a device saw; keep it valid.
+- `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). Restore step in `docs/running.md` moves `seq` past old values, so no new row takes number a device saw; keep it valid.
 
 ## 3. Server keeps no session or request state
 

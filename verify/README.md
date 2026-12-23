@@ -80,7 +80,7 @@ The proofs hold only as far as these assumptions do.
 - A malicious server can feed wrong values into the relay part of new items, and it can withhold rows or reorder them, rolling any field of an alias or account back to a value it once stored. It cannot read private parts or forge items.
 - A compromised server can serve altered JavaScript, which defeats every property above.
 - Replay within a token's lifetime, and stolen session cookies, as described under sessions.
-- A database restore that reuses seq values; the README's restore step prevents it.
+- A database restore that reuses seq values; the restore step in `docs/running.md` prevents it.
 - `eider users delete`, which removes a user's passkeys and rows on purpose. Integration tests check that the user's sessions stop at once and that later appends, and passkeys whose registration finishes after the delete, are refused. Requests racing the delete rely on the purge's table locks, which nothing checks by machine.
 - Timing and other side channels.
 
