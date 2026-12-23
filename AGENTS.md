@@ -85,33 +85,34 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 ## 7. UI calm, exact, consistent
 
 Look:
-- Dark-first: black canvas, white primary action, translucent gray surfaces. Accents (`danger`, `pending`, `success`, `info`) mark state only. Sentence case.
-- Body size set once on `body`: 16px phones (iOS zooms smaller inputs), 14px from `sm`. Only `TITLE` and tags (`text-xs`) differ. Mono takes body size. Hierarchy by color and weight.
-- Card rows one control tall (`ROW`). Row-ending control on card text edge (`ROW_ACTION` text, `ROW_ICON` icon): negative margin = control's own padding. Never stack two padding utilities on one element (Tailwind output order picks winner).
-- Tags, labels, buttons one line: `whitespace-nowrap`, or `truncate` plus `title`. Single-column grids `grid-cols-1`, else long text cannot truncate.
-- Transient state never moves page. Save status in header: hidden until save takes over 1.5 s (CSS delay, no timers); failed save = amber "Not saved", tap retries. Busy button swaps icon for spinner, label stays. Spinners `motion-safe`.
+- Look and small controls = `frontend/src/kit/`, same files as in Lynx and Serval. Read its `README.md` before any screen work. Change there = same change in all three. App's own CSS (`src/index.css`) stays tiny: new class only when kit has none. No Tailwind, no web font, no second icon set. Import through `#kit/` (`imports` in `package.json`).
+- Tone of alias = its Site, else its address. Letter tile, no fetched site icon: fetch would tell third party what aliases exist.
+- `src/face.tsx` and `icon/mark.svg` hold same shapes; test compares them. Icon regenerated = check `Face` too.
+- Transient state never moves page. Save status in header: hidden until save takes over 1.5 s (`.slow`, CSS delay, no timers); failed save = "Not saved", tap retries.
 
 Words:
-- Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename; field `label` shown as "Notes" = user's own reminder (e.g. device), only on account card, never in place of address. Alias: create = "New alias"; field `label` shown as "Site", beside "Notes". Passkey has "Name". Status words from `statusText` only.
-- Voice = README voice: speak to "you", plain verbs, short sentences, say what user gets or what to do next. No jargon user did not type (PRF only as named cause). No tab names in messages (nav has no text).
-- Shapes: title = noun phrase, no period. Button = verb + object. Switch label = what Eider does (verb phrase); select label = noun. Every settings row has one-sentence hint: what user will notice. Note, hint, error = full sentence with period. Error = what to do; examples as "like github.com". Same word for same thing everywhere ("web address", label, hint and error alike).
+- Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename; field `label` shown as "Notes" = user's own reminder (e.g. device), only on account page, never in place of address. Alias: "Create"; field `label` shown as "Site", beside "Notes". Passkey: add, rename, remove. Status words from `statusText` only.
+- Few words, plain verbs, "you" for user. No jargon user did not type (PRF only as named cause). No "optional", no dash, no contraction, no "(s)".
+- Shapes: title = noun phrase, no period. Button = verb. Switch label = what Eider does; its consequence = `hint`, in tooltip and `aria-description`. Note, question, error = full sentence with period. Error = what failed, then what to do. Same word for same thing everywhere ("web address", label, hint and error alike).
 
 Controls:
-- Bottom nav icons only, `aria-label`. Icon needs caption = wrong icon. Icon only when unambiguous, else short quiet text. Icon buttons carry `title`.
-- Address = address plus copy icon.
-- Forms: `Field` label via `htmlFor`; suffix and hint via `aria-describedby`, never inside `<label>`. Primary action full width; quiet secondary actions centered below. Duck address: user types username, `@duck.com` fixed suffix.
+- One `main` button a screen. Rest under `Menu` (⋯), same items in row and on page (`useAlias`, `useAccount`).
+- Tabs: words beside icon and name; icons at bottom of phone, `aria-label` stays.
+- Field on page of one thing carries explicit `aria-label`: text of its `<label>` includes what user typed.
 
 Behavior:
+- Every alias and account has own page. Screens = `View` in trail in memory (`lib/trail.ts`, `useTrail`). Browser history holds position only: screen names alias, history outlives locked vault. Never put alias, account or search in URL or `history.state`.
+- `go`, `amend` keep identity, so memo rows skip redraw.
 - List order = server row order, same on every device, never clocks or names (`view`): accounts as they joined, aliases newest first, pending saves on top. Edits never move items.
-- Picker only with more than one unarchived account; alias rows name account only with more than one account. Picker default: Settings pin, else account last used here (picked or used for New alias), else first account.
-- Archive hides, nothing more: no DuckDuckGo call, archived aliases still forward. Alias and account archive independently: archived account leaves picker and account list; its aliases stay as they are. Archived items below list behind `Disclosure` ("N archived"), open at start only when nothing else to show. Search covers them. All accounts archived: New alias says so, links to accounts.
-- Recent (New alias) = addresses made on this device, never vault order; rows show vault's current Site, archived drop out.
-- Status tag = alias `active`, DuckDuckGo's last answer, static. Set only by New alias (`true`), deactivate, reactivate. Power icon toggles; hidden when alias not on account.
-- Confirm via `useConfirm`: one modal `<dialog>`; Escape, backdrop, Cancel = no. Asks before archiving ("Don't ask again" turns off switch `archive`), deactivating, revoking passkey. Destructive ask (deactivate, revoke): `danger` tone, focus starts on Cancel, always asks, never skippable. Undo actions (unarchive, reactivate) never ask. No native `confirm()`.
-- Opinionated behavior = per-device preference with control in Settings "This device"; never synced, never vault data. `local.ts` keys: `stay`, `prompt`, `sites`, `archive` (on unless "off"); `returning` (prompt on load, not after Lock; dismissed prompt leaves button, no error); `account.<userId>` (last used here); `pin.<userId>` (fixed default; use then not remembered); `recent` (Recent list, `lib/recent.ts`: last 3 addresses made here, one user; open drops another user's).
+- Picker only with more than one unarchived account; alias rows name account only with more than one account. Picker default: Settings pin, else account last used here (picked or used in Create), else first account.
+- Archive hides, nothing more: no DuckDuckGo call, archived aliases still forward. Alias and account archive independently: archived account leaves picker and account list; its aliases stay as they are. Archived items = own screen behind last row of list (`Folder`). Search covers them. All accounts archived: Create says so, links to them.
+- Recent (Create) = addresses made on this device, never vault order; rows show vault's current Site, archived drop out.
+- Status tag = alias `active`, DuckDuckGo's last answer, static. Set only by Create (`true`), deactivate, reactivate. Menu offers neither when alias not on account.
+- Confirm via `useConfirm`: one modal `<dialog>`; Escape, backdrop, Cancel = no. Asks before archiving ("Do not ask again" turns off switch `archive`), deactivating, removing passkey. Deactivate, remove: always ask, never skippable. Cannot be undone (remove) = `danger`: red action, focus starts on Cancel. Undo actions (unarchive, reactivate) never ask. No native `confirm()`.
+- Opinionated behavior = per-device preference with control in Settings "This browser"; never synced, never vault data. `local.ts` keys: `stay`, `prompt`, `sites`, `archive` (on unless "off"); `returning` (prompt on load, not after Lock; dismissed prompt leaves button, no error); `account.<userId>` (last used here); `pin.<userId>` (fixed default; use then not remembered); `recent` (Recent list, `lib/recent.ts`: last 3 addresses made here, one user; open drops another user's).
 - Free text capped (`MAX`, via `maxLength`): Site and account notes (`label`) 256, alias notes 4096. Server cap `MAX_CIPHERTEXT_LEN` 32 KiB fits largest row UI can make (every field at cap, every character escaped to 6 bytes); `vault.test.ts` pins it. Raise a cap = check that test.
-- Fields on cards uncontrolled; synced value replaces shown one unless field has focus (`useSynced`).
-- Site check (switch `sites`, default on): Site must be what browser accepts as host of `https://<site>/` (`webAddress`). Pasted link keeps host; stored as typed, lowercased, never parser's rewrite (no punycode). Only edits made on this device checked, on blur or New alias, never while typing; synced values shown as is. Empty allowed. Off = free text, no cleanup.
+- Fields on alias and account pages uncontrolled; synced value replaces shown one unless field has focus (`useSynced`).
+- Site check (switch `sites`, default on): Site must be what browser accepts as host of `https://<site>/` (`webAddress`). Pasted link keeps host; stored as typed, lowercased, never parser's rewrite (no punycode). Only edits made on this device checked, on blur or Create, never while typing; synced values shown as is. Empty allowed. Off = free text, no cleanup.
 - Write from alias: DuckDuckGo relay address `recipient_at_domain_alias@duck.com` (`replyAddress`) via `mailto()`. Mail must leave from account's forwarding inbox; say so.
 
 ## Commands
@@ -125,7 +126,7 @@ EIDER_URL=http://localhost:8080 EIDER_INVITE=$(eider invite) npm run e2e   # pas
 PROVERIF=... TLA2TOOLS=... verify/run.sh         # parts sync, revoke, proverif, kani; all by default
 ```
 
-Cargo embeds `frontend/dist` as built: run `npm run build` first, else server serves placeholder. `npm run dev` proxies `/api` to `localhost:8080`. Integration tests need PostgreSQL 18+. UI change: look at it at 390 and 760 px before commit.
+Cargo embeds `frontend/dist` as built: run `npm run build` first, else server serves placeholder. `npm run dev` proxies `/api` to `localhost:8080`. Integration tests need PostgreSQL 18+. UI change: look at it at 390 and 760 px, light and dark, before commit.
 
 ## Layout
 
@@ -139,8 +140,10 @@ Cargo embeds `frontend/dist` as built: run `npm run build` first, else server se
 | `src/db/` | Queries |
 | `src/ddg.rs` | DuckDuckGo API client |
 | `migrations/` | Schema, run on boot under advisory lock |
-| `frontend/src/lib/` | Pure core: crypto, sealing, vault model, sync |
-| `frontend/src/` | Runtime: API client, passkeys, relay, encrypted sync, screens |
+| `frontend/src/lib/` | Pure core: crypto, sealing, vault model, sync, trail |
+| `frontend/src/kit/` | Look shared with Lynx and Serval |
+| `frontend/src/` | Runtime: API client, passkeys, relay, encrypted sync |
+| `frontend/src/ui/` | Screens |
 | `verify/` | Proofs; `run.sh` runs each part with its broken variants; CI runs parts in parallel |
 | `frontend/icon/mark.svg` | Only icon source; `frontend/scripts/icons.sh` regenerates `public/` |
 

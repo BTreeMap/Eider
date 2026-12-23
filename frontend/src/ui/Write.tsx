@@ -1,24 +1,23 @@
 import { useState } from "react";
+import { Mail } from "lucide-react";
+import { CopyIcon } from "#kit/Copy.tsx";
 import { mailto, replyAddress } from "../lib/compose.ts";
-import { Address } from "./kit.tsx";
-import { buttonClass, INPUT } from "./style.ts";
 
-// DuckDuckGo relays mail sent from the account's forwarding inbox to this special address.
+// DuckDuckGo relays email sent from the account's own inbox to this special address.
 export function Write({ from, inbox }: { from: string; inbox: string | undefined }) {
     const [to, setTo] = useState("");
     const via = replyAddress(to, from);
     return (
-        <div className="mt-2 grid grid-cols-1 gap-2 border-t border-line pt-4">
-            <input type="email" autoFocus aria-label={`Recipient for mail from ${from}`} placeholder="Recipient's email" className={INPUT} value={to} onChange={(e) => setTo(e.target.value)} />
-            {via && (
-                <>
-                    <Address value={via} />
-                    <a href={mailto(via)} className={buttonClass()}>
-                        Write email
-                    </a>
-                </>
-            )}
-            <p className="text-muted">Send it from {inbox || "the inbox this Duck account forwards to"}; the recipient sees this alias as the sender.</p>
-        </div>
+        <section className="group">
+            <div className="field first">
+                <Mail size={20} aria-hidden />
+                <input type="email" autoFocus aria-label="Recipient" placeholder="Recipient" value={to} onChange={(e) => setTo(e.target.value)} />
+                {via && <CopyIcon text={via} label="Copy the address to write to" />}
+                <a className="button main" href={via ? mailto(via) : undefined} aria-disabled={!via}>
+                    Write
+                </a>
+            </div>
+            <p className="soft small">Send it from {inbox || "the inbox behind this Duck account"}. The recipient sees only this alias.</p>
+        </section>
     );
 }

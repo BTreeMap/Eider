@@ -5,7 +5,7 @@
 // forbidden domain code points are checked here and every browser agrees.
 const forbidden = (host: string) => [...host].some((c) => c <= " " || c === "\u007f" || "#%/:<>?@[\\]^|".includes(c));
 
-export const NOT_WEB_ADDRESS = "Use a web address, like github.com.";
+export const NOT_WEB_ADDRESS = "Enter a web address, like github.com.";
 
 export function webAddress(raw: string): string | null {
     const typed = raw.trim();

@@ -20,7 +20,7 @@ test("export has a header and one row per alias, in the given order", () => {
         csv,
         "\uFEFFaddress,account,label,notes,created,status,archived\r\n" +
             "quiet-river@duck.com,alice@duck.com,Shop,,2026-12-17T12:30:00.000Z,Active,no\r\n" +
-            "old-oak@duck.com,alice@duck.com,,,2026-12-17T12:30:00.000Z,Deactivated,yes\r\n",
+            "old-oak@duck.com,alice@duck.com,,,2026-12-17T12:30:00.000Z,Inactive,yes\r\n",
     );
     assert.equal(aliasesCsv([]), "\uFEFFaddress,account,label,notes,created,status,archived\r\n");
 });
