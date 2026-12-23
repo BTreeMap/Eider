@@ -17,7 +17,7 @@ RUN rustup target add "$(uname -m)-unknown-linux-musl"
 COPY src ./src
 COPY migrations ./migrations
 COPY --from=frontend /app/frontend/dist ./frontend/dist
-# The runtime image holds only a static binary and the CA roots for DuckDuckGo's API.
+# CA roots: server calls DuckDuckGo.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
     target="$(uname -m)-unknown-linux-musl" \

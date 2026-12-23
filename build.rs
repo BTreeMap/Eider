@@ -1,8 +1,8 @@
 use std::path::Path;
 
-// rust-embed needs frontend/dist; `npm run build` in frontend/ fills it.
+// rust-embed needs folder to exist.
 fn main() {
-    // sqlx::migrate! embeds migrations at compile time.
+    // `sqlx::migrate!` embeds them, cargo does not see it.
     println!("cargo:rerun-if-changed=migrations");
     let index = Path::new("frontend/dist/index.html");
     println!("cargo:rerun-if-changed={}", index.display());
