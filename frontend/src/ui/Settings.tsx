@@ -1,18 +1,32 @@
-import { useEffect, useId, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Archive, AtSign, Download, Fingerprint, Globe, KeyRound, Laptop, LockOpen, Pencil, Plus, Smartphone, Trash2, type LucideIcon } from "lucide-react";
+import { IconButton } from "#kit/Button.tsx";
+import { Choice } from "#kit/Choice.tsx";
+import { Menu, MenuItem } from "#kit/Menu.tsx";
+import { Note } from "#kit/Note.tsx";
+import { Tile } from "#kit/Tile.tsx";
+import { useConfirm } from "#kit/useConfirm.tsx";
+import { day } from "#kit/words.ts";
 import { api } from "../api.ts";
 import { kept } from "../idb.ts";
 import { aliasesCsv } from "../lib/export.ts";
-import { forget, isOn, recall, remember, setOn, type Switch as Pref } from "../local.ts";
+import { forget, isOn, recall, remember, setOn, type Switch } from "../local.ts";
 import * as session from "../session.ts";
 import type { Snapshot, Vault } from "../vault.ts";
-import { day } from "./format.ts";
-import { Button, Card, Notice, Switch } from "./kit.tsx";
-import { useConfirm } from "./useConfirm.tsx";
-import { FOCUS, INLINE, ROW, ROW_ACTION, TITLE } from "./style.ts";
 import { useAction } from "./useAction.ts";
 
-const MAX_LABEL = 64; // MAX_LABEL_LEN in src/api/auth.rs
+export function Settings({ vault, snap }: { vault: Vault; snap: Snapshot }) {
+    return (
+        <>
+            <Passkeys vault={vault} />
+            <Browser vault={vault} snap={snap} />
+            <button type="button" className="setting" onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases))}>
+                <Tile icon={Download} />
+                <span className="grow">Export aliases</span>
+            </button>
+        </>
+    );
+}
 
 interface Credential {
     id: string;
@@ -21,175 +35,156 @@ interface Credential {
     revoked_ms: number | null;
 }
 
-export function Settings({ vault, snap, onLock }: { vault: Vault; snap: Snapshot; onLock: () => void }) {
-    const [creds, setCreds] = useState<Credential[] | null>(null);
+const MAX_LABEL = 64; // MAX_LABEL_LEN in src/api/auth.rs
+
+const iconOf = (label: string) => (/ios|iphone|ipad|android|phone/i.test(label) ? Smartphone : /mac|windows|linux|laptop|desktop/i.test(label) ? Laptop : KeyRound);
+
+function Passkeys({ vault }: { vault: Vault }) {
+    const [passkeys, setPasskeys] = useState<Credential[]>([]);
     const [version, setVersion] = useState(0);
+    const [renaming, setRenaming] = useState<string | null>(null);
     const { busy, error, run } = useAction();
-    const [dialog, confirm] = useConfirm();
+    const [question, confirm] = useConfirm();
 
     useEffect(() => {
         let live = true;
-        api<Credential[]>("GET", "/credentials").then((c) => live && setCreds(c), () => live && setCreds([]));
+        api<Credential[]>("GET", "/credentials").then((c) => live && setPasskeys(c), () => {});
         return () => {
             live = false;
         };
     }, [version]);
 
-    const refresh = () => setVersion((v) => v + 1);
-    const active = creds?.filter((c) => c.revoked_ms === null).length ?? 0;
+    const change = (work: () => Promise<void>) =>
+        run(async () => {
+            await work();
+            setVersion((v) => v + 1);
+        });
+    const remove = async (c: Credential) => {
+        const ask = { tile: <Tile id={c.id} icon={iconOf(c.label)} large />, title: `Remove ${c.label}?`, body: "It never unlocks your vault again.", action: "Remove", danger: true };
+        if (await confirm(ask)) void change(() => session.revokePasskey(vault.keys, c.id));
+    };
+    const rename = (c: Credential, to: string) => {
+        setRenaming(null);
+        const label = to.trim();
+        if (label && label !== c.label) void change(() => session.renamePasskey(c.id, label));
+    };
+    const active = passkeys.filter((c) => c.revoked_ms === null).length;
 
     return (
-        <div className="grid grid-cols-1 gap-4">
-            <Card className="grid grid-cols-1 gap-4">
-                <h2 className={TITLE}>Passkeys</h2>
-                {creds === null && <p className="text-muted">Loading…</p>}
-                <ul className="-my-1 divide-y divide-line">
-                    {creds?.map((c) => (
-                        <li key={c.id} className="grid grid-cols-1 py-1">
-                            <div className={ROW}>
-                                {c.revoked_ms === null ? (
-                                    <input
-                                        aria-label={`Name of passkey ${c.label}`}
-                                        placeholder="Name"
-                                        defaultValue={c.label}
-                                        maxLength={MAX_LABEL}
-                                        onBlur={(e) => {
-                                            const label = e.target.value.trim();
-                                            if (!label) e.target.value = c.label;
-                                            else if (label !== c.label)
-                                                void run(async () => {
-                                                    await session.renamePasskey(c.id, label);
-                                                    refresh();
-                                                });
-                                        }}
-                                        className={`flex-1 truncate ${INLINE}`}
-                                    />
-                                ) : (
-                                    <span className="min-w-0 flex-1 truncate text-muted">{c.label}</span>
-                                )}
-                                {c.revoked_ms === null && active > 1 && (
-                                    <Button
-                                        tone="quiet"
-                                        disabled={busy}
-                                        className={ROW_ACTION}
-                                        onClick={async () => {
-                                            if (!(await confirm({ title: `Revoke "${c.label}"?`, body: "It won't unlock your vault anymore.", action: "Revoke", danger: true }))) return;
-                                            void run(async () => {
-                                                await session.revokePasskey(vault.keys, c.id);
-                                                refresh();
-                                            });
-                                        }}
-                                    >
-                                        Revoke
-                                    </Button>
-                                )}
-                            </div>
-                            <p className={`${ROW} text-muted`}>
-                                <span className="truncate">{c.revoked_ms === null ? `Added ${day(c.created_ms)}` : `Revoked ${day(c.revoked_ms)}`}</span>
-                            </p>
-                        </li>
-                    ))}
-                </ul>
-                {active === 1 && (
-                    <Notice tone="pending">
-                        This is your only passkey. Add one from another provider in case you lose it.
-                    </Notice>
-                )}
-                {error && <Notice>{error}</Notice>}
-                <Button disabled={busy} onClick={() => run(async () => {
-                    await session.addPasskey(vault.keys);
-                    refresh();
-                })}>
-                    Add a passkey
-                </Button>
-            </Card>
-            <Device vault={vault} snap={snap} />
-            <Card className="grid grid-cols-1 gap-4">
-                <h2 className={TITLE}>Export</h2>
-                <p className="text-muted">Save all your aliases to a file you can open without a passkey.</p>
-                <Button onClick={() => download(`eider-aliases-${localDate()}.csv`, aliasesCsv(vault.getSnapshot().aliases))}>Download aliases</Button>
-            </Card>
-            <div className="flex justify-center">
-                <Button tone="quiet" onClick={onLock}>Lock</Button>
+        <section className="group">
+            <div className="line">
+                <h2 className="grow">Passkeys</h2>
+                <span className="ends">
+                    <IconButton label="Add passkey" icon={Plus} busy={busy} onClick={() => change(() => session.addPasskey(vault.keys))} />
+                </span>
             </div>
-            {dialog}
-        </div>
+            {error && <Note>{error}</Note>}
+            <ul className="list">
+                {passkeys.map((c) => (
+                    <li key={c.id} className={c.revoked_ms === null ? "row" : "row off"}>
+                        <Tile id={c.id} icon={iconOf(c.label)} />
+                        <div className="what">
+                            {renaming === c.id ? <Name label={c.label} onDone={(to) => rename(c, to)} /> : <span className="cut">{c.label}</span>}
+                            <span className="soft small">{c.revoked_ms === null ? day(c.created_ms) : `Removed ${day(c.revoked_ms)}`}</span>
+                        </div>
+                        {c.revoked_ms === null && (
+                            <span className="ends">
+                                <Menu label={`More for ${c.label}`}>
+                                    <MenuItem icon={Pencil} onSelect={() => setRenaming(c.id)}>
+                                        Rename
+                                    </MenuItem>
+                                    {active > 1 && (
+                                        <MenuItem icon={Trash2} danger onSelect={() => remove(c)}>
+                                            Remove
+                                        </MenuItem>
+                                    )}
+                                </Menu>
+                            </span>
+                        )}
+                    </li>
+                ))}
+            </ul>
+            {active === 1 && <Note tone="warn">This is your only passkey. Add another.</Note>}
+            {question}
+        </section>
     );
 }
 
-// Choices for this browser only: another device keeps its own.
-function Device({ vault, snap }: { vault: Vault; snap: Snapshot }) {
-    const [prefs, setPrefs] = useState({ stay: isOn("stay"), prompt: isOn("prompt"), sites: isOn("sites"), archive: isOn("archive") });
+function Name({ label, onDone }: { label: string; onDone: (to: string) => void }) {
+    const field = useRef<HTMLInputElement>(null);
+    useEffect(() => field.current?.select(), []);
+    return (
+        <input
+            ref={field}
+            aria-label={`Name of passkey ${label}`}
+            maxLength={MAX_LABEL}
+            defaultValue={label}
+            onBlur={(e) => onDone(e.target.value)}
+            onKeyDown={(e) => {
+                if (e.key === "Escape") e.currentTarget.value = label;
+                if (e.key === "Escape" || e.key === "Enter") e.currentTarget.blur();
+            }}
+        />
+    );
+}
+
+const SWITCHES: readonly { name: Switch; icon: LucideIcon; label: string; hint: string }[] = [
+    { name: "stay", icon: LockOpen, label: "Stay unlocked", hint: "Eider asks for a passkey again after 30 days, or once you lock it. Until then, anyone who uses this browser can open your vault." },
+    { name: "prompt", icon: Fingerprint, label: "Ask for a passkey on open", hint: "When this is off, Eider waits until you press Unlock." },
+    { name: "sites", icon: Globe, label: "Only web addresses as sites", hint: "Eider accepts addresses like github.com and shortens a pasted link to one." },
+    { name: "archive", icon: Archive, label: "Ask before archiving", hint: "Eider says what archiving changes and waits for your answer." },
+];
+
+// Choices for this browser alone. Another one keeps its own.
+function Browser({ vault, snap }: { vault: Vault; snap: Snapshot }) {
+    const [on, setAll] = useState(() => Object.fromEntries(SWITCHES.map(({ name }) => [name, isOn(name)])) as Record<Switch, boolean>);
     const pinKey = `pin.${vault.keys.userId}`;
     const [pin, setPin] = useState(() => recall(pinKey) ?? "");
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
-    const pick = useId();
-    const toggle = (pref: Pref, on: boolean) => {
-        setOn(pref, on);
-        setPrefs({ ...prefs, [pref]: on });
-        if (pref === "stay") void (on ? kept.put(vault.keys) : Promise.all([kept.clear(), vault.forget()]));
+    const pinned = accounts.find((a) => a.username === pin);
+    const toggle = (name: Switch) => {
+        const next = !on[name];
+        setOn(name, next);
+        setAll({ ...on, [name]: next });
+        if (name === "stay") void (next ? kept.put(vault.keys) : Promise.all([kept.clear(), vault.forget()]));
     };
 
     return (
-        <Card className="grid grid-cols-1 gap-4">
-            <h2 className={TITLE}>This device</h2>
-            <ul className="-my-1 divide-y divide-line">
-                <Setting label="Stay unlocked" hint="Reloading or reopening Eider won't ask for a passkey until you lock." on={prefs.stay} onChange={(on) => toggle("stay", on)} />
-                <Setting label="Ask for a passkey when Eider opens" hint="Saves you a tap on Unlock." on={prefs.prompt} onChange={(on) => toggle("prompt", on)} />
-                <Setting label="Limit sites to web addresses" hint="Pasted links shorten to their address, like github.com." on={prefs.sites} onChange={(on) => toggle("sites", on)} />
-                <Setting label="Ask before archiving" hint="Shows what archiving changes before it happens." on={prefs.archive} onChange={(on) => toggle("archive", on)} />
+        <section className="group">
+            <h2>This browser</h2>
+            <div className="list">
+                {SWITCHES.map(({ name, icon, label, hint }) => (
+                    <label key={name} className="setting" title={hint}>
+                        <Tile icon={icon} />
+                        <span className="grow">{label}</span>
+                        <button type="button" role="switch" className="switch" aria-checked={on[name]} aria-label={label} aria-description={hint} onClick={() => toggle(name)} />
+                    </label>
+                ))}
                 {accounts.length > 1 && (
-                    <li className="grid grid-cols-1 py-1">
-                        <div className={ROW}>
-                            <label htmlFor={pick} className="min-w-0 flex-1 truncate">
-                                Default account
-                            </label>
-                            <span className="relative -mr-2 flex min-w-0">
-                                <select
-                                    id={pick}
-                                    aria-describedby={`${pick}-hint`}
-                                    value={pin}
-                                    onChange={(e) => {
-                                        setPin(e.target.value);
-                                        if (e.target.value) remember(pinKey, e.target.value);
-                                        else forget(pinKey);
-                                    }}
-                                    className={`min-h-9 min-w-0 appearance-none truncate rounded-md bg-transparent py-1.5 pr-7 pl-2 text-right text-muted [text-align-last:right] transition-colors hover:bg-white/5 hover:text-ink ${FOCUS}`}
-                                >
-                                    <option value="">Last used here</option>
-                                    {accounts.map((a) => (
-                                        <option key={a.username} value={a.username}>
-                                            {a.username}@duck.com
-                                        </option>
-                                    ))}
-                                </select>
-                                <ChevronDown size={16} className="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 text-muted" aria-hidden />
-                            </span>
-                        </div>
-                        <p id={`${pick}-hint`} className="pb-2 text-muted">
-                            New aliases come from this account.
-                        </p>
-                    </li>
+                    <div className="setting" title="Eider selects this one when you create an alias.">
+                        <Tile icon={AtSign} />
+                        <span className="grow">Default account</span>
+                        <Choice
+                            label="Default account"
+                            shown={pinned ? `${pinned.username}@duck.com` : "Last used"}
+                            value={pinned?.username ?? ""}
+                            onChange={(e) => {
+                                setPin(e.target.value);
+                                if (e.target.value) remember(pinKey, e.target.value);
+                                else forget(pinKey);
+                            }}
+                        >
+                            <option value="">Last used</option>
+                            {accounts.map((a) => (
+                                <option key={a.username} value={a.username}>
+                                    {a.username}@duck.com
+                                </option>
+                            ))}
+                        </Choice>
+                    </div>
                 )}
-            </ul>
-        </Card>
-    );
-}
-
-function Setting({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
-    const id = useId();
-    return (
-        <li className="grid grid-cols-1 py-1">
-            <div className={ROW}>
-                <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
-                    {label}
-                </label>
-                <Switch id={id} on={on} onChange={onChange} aria-describedby={`${id}-hint`} />
             </div>
-            <p id={`${id}-hint`} className="pb-2 text-muted">
-                {hint}
-            </p>
-        </li>
+        </section>
     );
 }
 

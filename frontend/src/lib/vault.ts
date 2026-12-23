@@ -50,7 +50,7 @@ export const MAX = { label: 256, notes: 4096 } as const;
 export type Patch = { account: Username; set: Partial<AccountFields> } | { alias: Address; set: Partial<AliasFields> };
 
 // active is DuckDuckGo's last answer: null when the alias is not on this account.
-export const statusText = (active: boolean | null) => (active === null ? "Not on account" : active ? "Active" : "Deactivated");
+export const statusText = (active: boolean | null) => (active === null ? "Not on account" : active ? "Active" : "Inactive");
 
 // Server order; the newest row for a field is its current value.
 export interface Row {

@@ -7,7 +7,7 @@ export interface Ceremony {
     prf: ArrayBuffer;
 }
 
-const NO_PRF = "This passkey's provider can't open a vault yet (it lacks WebAuthn PRF). Use an up-to-date iCloud Keychain, Google Password Manager or Windows Hello.";
+const NO_PRF = "This passkey cannot encrypt a vault, because its provider does not support the WebAuthn PRF extension. Delete it at the provider and try another one, such as iCloud Keychain, Google Password Manager, 1Password, Bitwarden or a recent security key.";
 
 function descriptors(list: Json[] | undefined): PublicKeyCredentialDescriptor[] | undefined {
     return list?.map((c) => ({ type: "public-key", id: decode(c.id), transports: c.transports }));
@@ -26,7 +26,7 @@ export async function create(options: Json): Promise<Ceremony> {
             extensions: { ...pk.extensions, prf: { eval: { first: salt } } },
         },
     })) as PublicKeyCredential | null;
-    if (!cred) throw new Error("No passkey was created.");
+    if (!cred) throw new Error("No passkey was created. Try again.");
     let prf = prfOutput(cred);
     if (!prf) {
         if (!cred.getClientExtensionResults().prf?.enabled) throw new Error(NO_PRF);
@@ -55,7 +55,7 @@ export async function get(options: Json): Promise<Ceremony> {
             extensions: { ...pk.extensions, prf: { eval: { first: await prfSalt() } } },
         },
     })) as PublicKeyCredential | null;
-    if (!cred) throw new Error("No passkey was chosen.");
+    if (!cred) throw new Error("No passkey was chosen. Try again.");
     const prf = prfOutput(cred);
     if (!prf) throw new Error(NO_PRF);
     return { credential: assertion(cred), prf };

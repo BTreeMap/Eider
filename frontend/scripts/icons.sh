@@ -5,8 +5,8 @@ cd "$(dirname "$0")/.."
 mark=$(cat icon/mark.svg)
 out=public
 
-svg() { # $1 background, $2 scale around the mark's centre
-    printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">%s<g transform="translate(16.15 17.4) scale(%s) translate(-16.15 -17.4)">%s</g></svg>\n' "$1" "$2" "$mark"
+svg() { # $1 background, $2 scale around the tile's centre
+    printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">%s<g transform="translate(16 16) scale(%s) translate(-16 -16)">%s</g></svg>\n' "$1" "$2" "$mark"
 }
 tile='<rect width="32" height="32" rx="7" fill="#000"/>'
 bleed='<rect width="32" height="32" fill="#000"/>'

@@ -10,7 +10,7 @@ DuckDuckGo gives you private `@duck.com` addresses but no list of them. A few mo
 - Several Duck accounts side by side, each with notes of your own.
 - Passkey unlock, with no password. A device stays unlocked until you lock it.
 - Deactivate an alias at DuckDuckGo, and reactivate it later.
-- Archive for aliases you no longer use: they leave the main list and keep forwarding mail. Archive an account to stop making new aliases from it.
+- Archive for aliases you no longer use: they leave the main list and keep forwarding mail. Archive an account to stop creating aliases from it.
 - New mail from an alias, through your own mail app.
 - A CSV export of the whole list.
 
@@ -30,7 +30,7 @@ docker compose up -d
 docker compose run --rm eider invite
 ```
 
-Open the site, choose "Use an invite" and paste the invite. Add a second passkey under Settings before anything else: if you lose your only one, you lose the list. Then sign in to a Duck account.
+Open the site, choose "New vault" and paste the invite. Add a second passkey under Settings before anything else: if you lose your only one, you lose the list. Then sign in to a Duck account.
 
 Choose `EIDER_RP_ID` once. Every passkey is bound to it, so changing it locks every vault for good. A parent domain such as `example.com` lets you move between subdomains later, but it also lets every subdomain use these passkeys.
 

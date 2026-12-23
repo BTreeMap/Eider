@@ -1,39 +1,79 @@
-@import "@fontsource-variable/inter";
-@import "@fontsource/commit-mono/latin-400.css";
-@import "tailwindcss";
+/* What only Eider needs. Everything else comes from kit/kit.css. */
 
-@theme {
-    --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-    --font-mono: "Commit Mono", ui-monospace, monospace;
+/* One set of tabs: words beside the icon and name, or icons at the bottom of a phone. */
+.tabs {
+    display: flex;
+    gap: 20px;
 
-    --color-canvas: #000000;
-    --color-ink: #fdfdfd;
-    --color-muted: #fdfeffa6;
-    --color-line: #ffffff1a;
-    --color-surface: #16171aeb;
+    .lucide { display: none; }
 
-    --color-danger: #ff9592;
-    --color-danger-bg: #ff173f2d;
-    --color-pending: #ffca16;
-    --color-pending-bg: #fa820022;
-    --color-success: #46fea5d4;
-    --color-success-bg: #22ff991e;
-    --color-info: #70b8ff;
-    --color-info-bg: #0077ff3a;
+    @media (max-width: 639px) {
+        position: fixed;
+        z-index: 1;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        justify-items: center;
+        gap: 0;
+        padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+        background: var(--ground);
 
-    /* Hidden for 1.5 s, then fades in: brief states never flash. */
-    --animate-appear: appear 150ms ease-out 1.5s both;
-    @keyframes appear {
-        from {
-            opacity: 0;
-        }
+        .button { width: 56px; height: 44px; margin: 0; border-radius: 10px; }
+        .button[aria-current] { background: var(--press); }
+        .button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        .lucide { display: block; }
     }
 }
 
-:root {
-    color-scheme: dark;
+@media (max-width: 639px) {
+    .page:has(.tabs) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 
-body {
-    @apply bg-canvas font-sans text-base/6 text-pretty text-ink antialiased sm:text-sm/6;
+/* Saves take a moment. Only a slow one is worth a word, after 1.5 s. */
+.slow { animation: appear 0.15s 1.5s both; }
+
+/* Facts about one thing, edited in place. */
+.facts {
+    padding: 4px 20px;
+
+    > label, > div { display: flex; gap: 16px; padding: 12px 0; cursor: auto; }
+    > :not(:last-child) { border-bottom: 1px solid var(--line); }
+    > * > :first-child { flex: 0 0 72px; color: var(--soft); }
+    > * > :last-child { flex: 1; min-width: 0; }
+    textarea { min-height: 2.75rem; field-sizing: content; }
+}
+
+.setting {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 60px;
+    text-align: left;
+
+    > .grow { overflow-wrap: anywhere; }
+}
+
+.switch {
+    display: flex;
+    flex: none;
+    width: 44px;
+    height: 26px;
+    padding: 3px;
+    border-radius: 13px;
+    background: var(--edge);
+    transition: background 0.2s var(--ease);
+
+    &::before { content: ""; width: 20px; height: 20px; border-radius: 10px; background: var(--on); transition: translate 0.2s var(--ease); }
+    &[aria-checked="true"] { background: var(--main); }
+    &[aria-checked="true"]::before { translate: 18px; }
+}
+
+.gate > .field { width: min(100%, 280px); }
+.gate > p { max-width: 300px; }
+
+@keyframes appear {
+    from { opacity: 0; }
 }
