@@ -6,8 +6,8 @@ An unofficial, self-hosted panel for DuckDuckGo Email Protection. Make an alias 
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/dark.webp">
-  <img src="docs/light.webp" width="820" alt="Two screens of Eider: a list of sites, each with its own alias, and a new alias that was just made for a site">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screens-dark.webp">
+  <img src="docs/screens-light.webp" width="820" alt="Two screens of Eider: a list of sites, each with its own alias, and a new alias that was just made for a site">
 </picture>
 </p>
 
@@ -52,7 +52,7 @@ EIDER_ORIGIN=https://eider.example.com
 - Add a second passkey under Settings, from another provider, and export the list now and then. If you lose all your passkeys, nobody can open the list. Your aliases keep forwarding mail either way.
 - Keep the `.env` file. With another secret everyone is signed out, but no vault is lost.
 
-[Running Eider](docs/running.md) covers users, backups and every setting.
+The [operations guide](docs/operations.md) covers users, backups and every setting.
 
 ## What the server can see
 

@@ -4,8 +4,10 @@ Eider = self-hosted DuckDuckGo Email Protection panel. Rust/Axum server, React/V
 
 ## Docs
 
-- README = front page for users and operators, humanized prose: what app is, pictures, first start, what user cannot undo, limits. Users, backups, settings = `docs/running.md`. No implementation detail in any of them. This file: what next code change needs, caveman. `verify/README.md`: what proofs show and assume.
-- `docs/light.webp`, `docs/dark.webp` = README pictures: two phone screens (390x660 at 2x) side by side, rounded, transparent around, WebP quality 80. Example data only, and names from outside services in their real shape. Shown screen changes = both pictures change, same PR.
+- README = front page for users and operators, humanized prose: what app is, pictures, first start, what user cannot undo, limits. No implementation detail. This file: what next code change needs, caveman. `verify/README.md`: what proofs show and assume.
+- `docs/` = for experienced operator or engineer, register of systems paper: exact terms, each mechanism with its cost and consequence, each number with its conditions, sentences that connect cause and effect. No hype, no history. Same section names in all four apps, in this order, where app has subject: Deployment model, Authentication, Authorization, Storage, Backup and recovery, Upgrades, Limits, Configuration.
+- File names in `docs/` = one vocabulary for Lynx, Serval, Eider and Nuthatch. Lower case, hyphens, noun for subject, then variant: `operations.md` (deploy, access, recovery, configuration), `api.md` (endpoints), `performance.md` (design for speed), `measurement.md` (method), `benchmarks/<date>-<subject>.md` (one record), `screens-light.webp`, `screens-dark.webp` (README pictures). Title = app, then subject. New purpose = one new noun of same kind, added here in all four. Capitals only for names that tools look for: `README.md`, `AGENTS.md`, `LICENSE`.
+- README pictures = two phone screens (390x660 at 2x) side by side, rounded, transparent around, WebP quality 80. Example data only, and names from outside services in their real shape. Shown screen changes = both pictures change, same PR.
 - Docs and comments state current truth only. No history: no "was", "previously", "reused", "no longer", no decision dates, no story of how code got here. Git keeps history.
 - Line stays only while next change needs it. Settled or stale = delete. Change = edit line in place, never append correction.
 
@@ -48,7 +50,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - One user's rows commit in seq order: `items::append` draws seq under per-user `pg_advisory_xact_lock`, held to commit. Sync rests on it: no row lands behind cursor, so page needs no count. Every insert into `items` goes through `append`; seq sequence stays CACHE 1.
 - Page = one statement: passkey check, cursor check, rows (`items::page`). `limit + 1` rows say `more`. Ends at `PAGE_ROWS` (1000) or once `PAGE_BYTES` (1 MiB) came before next row; first row always fits; cut row's ciphertext never read.
 - Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Empty page with same cursor writes nothing. Failed commit: next sync reloads. Refused cursor (400 `cursor`: secret changed, or cursor's row gone after restore) = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
-- `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). Restore step in `docs/running.md` moves `seq` past old values, so no new row takes number a device saw; keep it valid.
+- `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). Restore step in `docs/operations.md` moves `seq` past old values, so no new row takes number a device saw; keep it valid.
 
 ## 3. Server keeps no session or request state
 
