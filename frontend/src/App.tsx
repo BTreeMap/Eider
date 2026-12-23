@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { forgetAll } from "#kit/answers.ts";
 import { Note } from "#kit/Note.tsx";
 import { ApiError, explain } from "./api.ts";
 import { kept } from "./idb.ts";
@@ -38,6 +39,15 @@ export function App() {
         });
     }, []);
 
+    // Session over: expired, or user deleted. Shows only once server answers.
+    useEffect(() => {
+        vault?.opened.catch(() => {
+            void kept.clear();
+            forgetAll();
+            setVault(null);
+        });
+    }, [vault]);
+
     // Stay unlocked turned off in another tab: this tab stops keeping a copy too.
     useEffect(() => vault ? watch("stay", (on) => void (on || vault.forget())) : undefined, [vault]);
 
@@ -53,6 +63,7 @@ export function App() {
     };
     const lock = () => {
         vault?.lock();
+        forgetAll();
         setVault(null);
         setAuto(false);
         void kept.clear();

@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Archive, AtSign, Download, Fingerprint, Globe, KeyRound, Laptop, LockOpen, Pencil, Plus, Smartphone, Trash2, type LucideIcon } from "lucide-react";
+import { again } from "#kit/answers.ts";
 import { IconButton } from "#kit/Button.tsx";
 import { Choice } from "#kit/Choice.tsx";
 import { Menu, MenuItem } from "#kit/Menu.tsx";
 import { Note } from "#kit/Note.tsx";
 import { Tile } from "#kit/Tile.tsx";
+import { Unroll } from "#kit/Unroll.tsx";
+import { useAnswer } from "#kit/useAnswer.ts";
 import { useConfirm } from "#kit/useConfirm.tsx";
 import { day } from "#kit/words.ts";
-import { api } from "../api.ts";
 import { kept } from "../idb.ts";
 import { aliasesCsv } from "../lib/export.ts";
 import { forget, isOn, recall, remember, setOn, type Switch } from "../local.ts";
+import { PASSKEYS, type Passkey } from "../passkeys.ts";
 import * as session from "../session.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { useAction } from "./useAction.ts";
@@ -28,47 +31,31 @@ export function Settings({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     );
 }
 
-interface Credential {
-    id: string;
-    label: string;
-    created_ms: number;
-    revoked_ms: number | null;
-}
-
 const MAX_LABEL = 64; // MAX_LABEL_LEN in src/api/auth.rs
 
 const iconOf = (label: string) => (/ios|iphone|ipad|android|phone/i.test(label) ? Smartphone : /mac|windows|linux|laptop|desktop/i.test(label) ? Laptop : KeyRound);
 
 function Passkeys({ vault }: { vault: Vault }) {
-    const [passkeys, setPasskeys] = useState<Credential[]>([]);
-    const [version, setVersion] = useState(0);
+    const { value: passkeys, error: unread } = useAnswer(PASSKEYS);
     const [renaming, setRenaming] = useState<string | null>(null);
     const { busy, error, run } = useAction();
     const [question, confirm] = useConfirm();
 
-    useEffect(() => {
-        let live = true;
-        api<Credential[]>("GET", "/credentials").then((c) => live && setPasskeys(c), () => {});
-        return () => {
-            live = false;
-        };
-    }, [version]);
-
     const change = (work: () => Promise<void>) =>
         run(async () => {
             await work();
-            setVersion((v) => v + 1);
+            await again(PASSKEYS);
         });
-    const remove = async (c: Credential) => {
+    const remove = async (c: Passkey) => {
         const ask = { tile: <Tile id={c.id} icon={iconOf(c.label)} large />, title: `Remove ${c.label}?`, body: "It never unlocks your vault again.", action: "Remove", danger: true };
         if (await confirm(ask)) void change(() => session.revokePasskey(vault.keys, c.id));
     };
-    const rename = (c: Credential, to: string) => {
+    const rename = (c: Passkey, to: string) => {
         setRenaming(null);
         const label = to.trim();
         if (label && label !== c.label) void change(() => session.renamePasskey(c.id, label));
     };
-    const active = passkeys.filter((c) => c.revoked_ms === null).length;
+    const active = passkeys?.filter((c) => c.revoked_ms === null).length;
 
     return (
         <section className="group">
@@ -78,32 +65,36 @@ function Passkeys({ vault }: { vault: Vault }) {
                     <IconButton label="Add passkey" icon={Plus} busy={busy} onClick={() => change(() => session.addPasskey(vault.keys))} />
                 </span>
             </div>
-            {error && <Note>{error}</Note>}
-            <ul className="list">
-                {passkeys.map((c) => (
-                    <li key={c.id} className={c.revoked_ms === null ? "row" : "row off"}>
-                        <Tile id={c.id} icon={iconOf(c.label)} />
-                        <div className="what">
-                            {renaming === c.id ? <Name label={c.label} onDone={(to) => rename(c, to)} /> : <span className="cut">{c.label}</span>}
-                            <span className="soft small">{c.revoked_ms === null ? day(c.created_ms) : `Removed ${day(c.revoked_ms)}`}</span>
-                        </div>
-                        {c.revoked_ms === null && (
-                            <span className="ends">
-                                <Menu label={`More for ${c.label}`}>
-                                    <MenuItem icon={Pencil} onSelect={() => setRenaming(c.id)}>
-                                        Rename
-                                    </MenuItem>
-                                    {active > 1 && (
-                                        <MenuItem icon={Trash2} danger onSelect={() => remove(c)}>
-                                            Remove
-                                        </MenuItem>
-                                    )}
-                                </Menu>
-                            </span>
-                        )}
-                    </li>
-                ))}
-            </ul>
+            {(error ?? unread) && <Note>{error ?? unread}</Note>}
+            {(passkeys || !unread) && (
+                <Unroll ready={passkeys !== undefined}>
+                    <ul className="list">
+                        {passkeys?.map((c) => (
+                            <li key={c.id} className={c.revoked_ms === null ? "row" : "row off"}>
+                                <Tile id={c.id} icon={iconOf(c.label)} />
+                                <div className="what">
+                                    {renaming === c.id ? <Name label={c.label} onDone={(to) => rename(c, to)} /> : <span className="cut">{c.label}</span>}
+                                    <span className="soft small">{c.revoked_ms === null ? day(c.created_ms) : `Removed ${day(c.revoked_ms)}`}</span>
+                                </div>
+                                {c.revoked_ms === null && (
+                                    <span className="ends">
+                                        <Menu label={`More for ${c.label}`}>
+                                            <MenuItem icon={Pencil} onSelect={() => setRenaming(c.id)}>
+                                                Rename
+                                            </MenuItem>
+                                            {active! > 1 && (
+                                                <MenuItem icon={Trash2} danger onSelect={() => remove(c)}>
+                                                    Remove
+                                                </MenuItem>
+            )}
+                                        </Menu>
+                                    </span>
+            )}
+                            </li>
+                        ))}
+                    </ul>
+                </Unroll>
+            )}
             {active === 1 && <Note tone="warn">This is your only passkey. Add another.</Note>}
             {question}
         </section>

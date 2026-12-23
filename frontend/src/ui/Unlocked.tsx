@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react";
 import { AtSign, ChevronLeft, LoaderCircle, Lock, Plus, RefreshCw, Settings2, UserRound } from "lucide-react";
 import { Button, IconButton } from "#kit/Button.tsx";
 import { Note } from "#kit/Note.tsx";
+import { readAhead } from "#kit/useAnswer.ts";
+import { PASSKEYS } from "../passkeys.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { AccountPage } from "./AccountPage.tsx";
 import { Accounts } from "./Accounts.tsx";
@@ -13,10 +15,10 @@ import { useTrail } from "./useTrail.ts";
 import { TAB, type View } from "./view.ts";
 
 const TABS = [
-    { page: "create", name: "Create", icon: Plus },
-    { page: "aliases", name: "Aliases", icon: AtSign },
-    { page: "accounts", name: "Accounts", icon: UserRound },
-    { page: "settings", name: "Settings", icon: Settings2 },
+    { page: "create", name: "Create", icon: Plus, reads: [] },
+    { page: "aliases", name: "Aliases", icon: AtSign, reads: [] },
+    { page: "accounts", name: "Accounts", icon: UserRound, reads: [] },
+    { page: "settings", name: "Settings", icon: Settings2, reads: [PASSKEYS] },
 ] as const;
 
 export function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }) {
@@ -38,8 +40,8 @@ export function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }
                 </span>
                 <SyncStatus vault={vault} snap={snap} />
                 <nav className="tabs">
-                    {TABS.map(({ page, name, icon: Icon }) => (
-                        <button key={page} type="button" className="button quiet" title={name} aria-current={TAB[view.page] === page ? "page" : undefined} onClick={() => go({ page })}>
+                    {TABS.map(({ page, name, icon: Icon, reads }) => (
+                        <button key={page} {...readAhead(() => reads)} type="button" className="button quiet" title={name} aria-current={TAB[view.page] === page ? "page" : undefined} onClick={() => go({ page })}>
                             <Icon size={20} aria-hidden />
                             <span>{name}</span>
                         </button>

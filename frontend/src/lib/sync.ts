@@ -67,6 +67,11 @@ export class Mirror<S, C> {
         this.sink = sink;
     }
 
+    // Synced here before? If not, sink is empty because nobody asked, not because vault is.
+    get isKnown(): boolean {
+        return this.head?.cursor != null;
+    }
+
     async load(): Promise<void> {
         const { head, state } = await this.replica.load();
         this.head = head;
