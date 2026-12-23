@@ -47,7 +47,7 @@ function Passkeys({ vault }: { vault: Vault }) {
             await again(PASSKEYS);
         });
     const remove = async (c: Passkey) => {
-        const ask = { tile: <Tile id={c.id} icon={iconOf(c.label)} large />, title: `Remove ${c.label}?`, body: "It never unlocks your vault again.", action: "Remove", danger: true };
+        const ask = { tile: <Tile id={c.id} icon={iconOf(c.label)} large />, title: `Remove ${c.label}?`, body: "This passkey will no longer unlock your vault.", action: "Remove", danger: true };
         if (await confirm(ask)) void change(() => session.revokePasskey(vault.keys, c.id));
     };
     const rename = (c: Passkey, to: string) => {

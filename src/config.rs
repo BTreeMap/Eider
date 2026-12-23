@@ -24,13 +24,18 @@ impl Config {
                 "EIDER_LISTEN_ADDR",
                 (Ipv6Addr::UNSPECIFIED, 8080).into(),
             )?),
-            rp_id: require("EIDER_RP_ID")?,
+            rp_id: as_browsers_write(&require("EIDER_RP_ID")?),
             origin: require("EIDER_ORIGIN")?
                 .parse()
                 .context("EIDER_ORIGIN must be a URL")?,
             secret: secret_from_env()?,
         })
     }
+}
+
+// Hosts have no case, but WebAuthn compares bytes.
+fn as_browsers_write(host: &str) -> String {
+    host.trim().to_ascii_lowercase()
 }
 
 // `[::]` takes IPv4 too, but fails on kernel without IPv6.
@@ -70,13 +75,22 @@ where
 mod tests {
     use std::net::{TcpListener, TcpStream};
 
-    use super::or_ipv4;
+    use super::{as_browsers_write, or_ipv4};
 
     #[test]
     fn every_interface_takes_ipv4_with_or_without_ipv6() {
         let listener = TcpListener::bind(or_ipv4("[::]:0".parse().unwrap())).unwrap();
         let port = listener.local_addr().unwrap().port();
         TcpStream::connect(("127.0.0.1", port)).unwrap();
+    }
+
+    #[test]
+    fn an_rp_id_fits_its_origin_in_any_case() {
+        let origin = "https://Eider.Example.com:443/".parse().unwrap();
+        for rp_id in ["eider.example.com", " Eider.Example.COM", "Example.com"] {
+            assert!(crate::auth::webauthn(&as_browsers_write(rp_id), &origin).is_ok());
+        }
+        assert!(crate::auth::webauthn("other.example.com", &origin).is_err());
     }
 
     #[test]

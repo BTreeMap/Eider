@@ -956,7 +956,7 @@ async fn passkeys_rename_with_an_ordinary_session() {
         "label is trimmed and saved: {labels:?}"
     );
 
-    for bad in ["", "   ", &"x".repeat(65)] {
+    for bad in ["", "   ", &"x".repeat(65), "a\0b"] {
         let (s, body) = h.call("POST", &rename(&a), Some(&stale), label(bad)).await;
         assert_eq!(
             (s, &body["error"]),
@@ -1044,8 +1044,11 @@ async fn deleting_a_user_removes_its_rows_and_sessions() {
     // Registration that began before delete adds nothing. New user may join.
     use eider::auth::Enroll;
     use eider::db::credentials::{NewCredential, insert};
-    let passkey =
+    let mut passkey: Value =
         serde_json::from_str(include_str!("../src/db/fixtures/passkey-es256.json")).unwrap();
+    // Id of its own: row stays, and tests may run again on same database.
+    passkey["cred"]["cred_id"] = URL_SAFE_NO_PAD.encode(Uuid::new_v4()).into();
+    let passkey = serde_json::from_value(passkey).unwrap();
     let add = |user, enroll| NewCredential {
         user: UserId::for_tests(user),
         passkey: &passkey,
