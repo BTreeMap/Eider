@@ -37,7 +37,7 @@ export function unwrapDek(wrapped: Bytes, kek: CryptoKey, extractable = false): 
     return subtle.unwrapKey("raw", wrapped, kek, "AES-KW", "AES-GCM", extractable, ["encrypt", "decrypt"]);
 }
 
-// Pad to a 256-byte bucket: every common row (creation, edit, status, sign-in) looks the same size.
+// 256-byte buckets: creation, edit, status, sign-in look alike.
 export async function sealItem(dek: CryptoKey, aad: string, json: string): Promise<Bytes> {
     const raw = te.encode(json);
     const padded = new Uint8Array(Math.ceil((raw.length + 1) / PAD) * PAD).fill(0x20);
@@ -59,7 +59,7 @@ export async function openItem(dek: CryptoKey, aad: string, data: Bytes): Promis
     return td.decode(pt).trimEnd();
 }
 
-// Binds each item to its user; the identity inside the authenticated plaintext binds the rest.
+// Item belongs to user. Its identity is inside plaintext.
 export function itemAad(userId: string): string {
     return userId;
 }

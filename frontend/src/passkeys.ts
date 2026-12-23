@@ -8,7 +8,7 @@ export interface Passkey {
     revoked_ms: number | null;
 }
 
-// Passkeys of unlocked user. Lock forgets them.
+// Lock forgets them.
 export const PASSKEYS: Source<Passkey[]> = {
     key: "passkeys",
     read: () =>

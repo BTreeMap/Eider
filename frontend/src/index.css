@@ -1,6 +1,5 @@
-/* What only Eider needs. Everything else comes from kit/kit.css. */
+/* What kit lacks. */
 
-/* One set of tabs: words beside the icon and name, or icons at the bottom of a phone. */
 .tabs {
     display: flex;
     gap: 20px;
@@ -31,10 +30,9 @@
     .page:has(.tabs) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 
-/* Saves take a moment. Only a slow one is worth a word, after 1.5 s. */
+/* Only slow save is worth a word. */
 .slow { animation: appear 0.15s 1.5s both; }
 
-/* Facts about one thing, edited in place. */
 .facts {
     padding: 4px 20px;
 

@@ -64,7 +64,6 @@ export function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }
     );
 }
 
-// Saves show on screen at once and sync in the background. A failed one waits here for another try.
 function SyncStatus({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     if (!snap.pending) return null;
     if (snap.error) return <Button kind="quiet" icon={RefreshCw} onClick={() => vault.flush()}>Not saved</Button>;

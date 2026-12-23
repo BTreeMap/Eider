@@ -1,7 +1,6 @@
 import { Archive, ChevronRight } from "lucide-react";
 import { Tile } from "#kit/Tile.tsx";
 
-// The row under a list that leads to what was archived from it.
 export function Folder({ count, onOpen }: { count: number; onOpen: () => void }) {
     return (
         <li>

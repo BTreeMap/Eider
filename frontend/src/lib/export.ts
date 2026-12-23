@@ -1,9 +1,9 @@
 import { statusText, type Alias } from "./vault.ts";
 
-// RFC 4180: quote a field holding a comma, quote or line break, and double its quotes.
+// RFC 4180.
 const field = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
 
-// Every alias, one row each, without access tokens. The BOM makes Excel read UTF-8.
+// No access tokens. BOM: Excel reads UTF-8.
 export function aliasesCsv(aliases: readonly Alias[]): string {
     const rows = [
         ["address", "account", "label", "notes", "created", "status", "archived"],

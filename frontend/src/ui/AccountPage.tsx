@@ -14,7 +14,7 @@ export function AccountPage({ vault, snap, view }: { vault: Vault; snap: Snapsho
     return account && <Loaded vault={vault} account={account} aliases={snap.counts.get(account.username) ?? 0} />;
 }
 
-// DuckDuckGo fixes the address, so there is nothing to rename. Notes hold the user's own reminder.
+// DuckDuckGo fixes address: no rename.
 function Loaded({ vault, account: a, aliases }: { vault: Vault; account: Account; aliases: number }) {
     const { error, question, save, items } = useAccount(vault, a);
     const notes = useSynced<HTMLTextAreaElement>(a.label);

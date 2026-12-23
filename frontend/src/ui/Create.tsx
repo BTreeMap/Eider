@@ -19,13 +19,12 @@ import type { Go } from "./view.ts";
 
 export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: Go }) {
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
-    // Each browser keeps its own default: the account set in Settings, else the one used last here, else the first.
-    // A phone and a laptop can default to different accounts.
+    // Per browser: phone and laptop may differ.
     const memory = `account.${vault.keys.userId}`;
     const [pinned] = useState(() => recall(`pin.${vault.keys.userId}`));
     const [picked, setPicked] = useState(() => pinned ?? recall(memory));
     const [label, setLabel] = useState("");
-    // Checked when the field loses focus or on Create, never while typing.
+    // On blur or Create, never while typing.
     const [strict] = useState(() => isOn("sites"));
     const [checked, setChecked] = useState(false);
     const site = strict ? webAddress(label) : label.trim();
@@ -47,7 +46,7 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
             </section>
         );
     }
-    // Made in this browser, shown as the vault has them now. They are among the newest, so each find stops early.
+    // They are among newest, so each find stops early.
     const recentAliases = mine.flatMap((address) => {
         const a = snap.aliases.find((x) => x.address === address);
         return a && !a.archived && a.address !== made?.address ? [a] : [];

@@ -10,5 +10,4 @@ export type View =
 
 export type Go = (view: View) => void;
 
-// Which tab a page belongs to.
 export const TAB = { create: "create", aliases: "aliases", alias: "aliases", accounts: "accounts", account: "accounts", settings: "settings" } as const satisfies Record<View["page"], View["page"]>;

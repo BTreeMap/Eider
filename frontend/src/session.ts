@@ -16,7 +16,7 @@ function deviceLabel(): string {
     return `${os} passkey`;
 }
 
-// With userId set, the server refuses another account's passkey and leaves the session alone.
+// `userId`: server refuses other account's passkey, session stays.
 async function login(userId?: string) {
     const start = await api<Options>("POST", "/login/start", {});
     const { credential, prf } = await passkey.get(start.options);
@@ -55,7 +55,7 @@ export async function register(invite: string): Promise<Keys> {
     return enroll(start, await newDek());
 }
 
-// Passkey changes need a session issued in the last two minutes; signing in again reissues it.
+// Server wants session under two minutes old: sign in again.
 async function fresh<T>(userId: string, op: () => Promise<T>): Promise<T> {
     try {
         return await op();

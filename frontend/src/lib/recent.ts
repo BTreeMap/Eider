@@ -1,4 +1,4 @@
-// The Recent list: addresses made on one device, newest first, for one user at a time.
+// Made on this device, newest first, one user at a time.
 const KEEP = 3;
 
 export interface Recent {

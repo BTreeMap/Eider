@@ -3,7 +3,7 @@ import { Mail } from "lucide-react";
 import { Slip } from "#kit/Copy.tsx";
 import { mailto, replyAddress } from "../lib/compose.ts";
 
-// DuckDuckGo relays email sent from the account's own inbox to this special address.
+// DuckDuckGo relays mail that account's own inbox sends to this address.
 export function Write({ from, inbox }: { from: string; inbox: string | undefined }) {
     const [to, setTo] = useState("");
     const via = replyAddress(to, from);

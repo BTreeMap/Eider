@@ -76,7 +76,7 @@ const AccountRow = memo(function AccountRow({ vault, account: a, aliases, go }: 
 
 type Step = { kind: "username" } | { kind: "passphrase"; username: Username } | { kind: "token"; username: Username };
 
-// One way in for new and known accounts: signing in adds a new one, or refreshes a known one's token.
+// Adds new account, refreshes known one's token.
 function SignIn({ vault, snap, autoFocus, onDone }: { vault: Vault; snap: Snapshot; autoFocus: boolean; onDone?: () => void }) {
     const [step, setStep] = useState<Step>({ kind: "username" });
     const [input, setInput] = useState("");
@@ -122,7 +122,6 @@ function SignIn({ vault, snap, autoFocus, onDone }: { vault: Vault; snap: Snapsh
                             aria-label="Duck address"
                             placeholder="you"
                             value={input}
-                            // A pasted full address keeps only the part before @duck.com.
                             onChange={(e) => setInput(e.target.value.trim().replace(/@duck\.com$/i, ""))}
                             aria-invalid={input !== "" && !name}
                             autoFocus={autoFocus}

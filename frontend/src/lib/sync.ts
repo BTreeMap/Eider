@@ -1,32 +1,29 @@
-// Client side of item sync, modeled in verify/tla/Sync.tla.
+// Modeled in verify/tla/Sync.tla.
 import type { Row } from "./vault.ts";
 
-// The next rows after the cursor in server order. Rows commit in that order, so nothing ever lands behind a cursor.
+// Rows commit in server order, so none lands behind cursor.
 export interface Page {
     items: Row[];
     cursor: string;
     more: boolean;
 }
 
-// The replica's position: its cursor, how many server rows it has folded (the next row's position), and a tag
-// that changes on every write, so equal heads mean equal replicas.
+// Tag changes with every write: same head, same replica. `count` = position of next row.
 export interface Head {
     cursor: string | null;
     count: number;
     tag: string;
 }
 
-// The device's folded copy of the vault, shared by every tab. S is the folded state, C what one page changes.
-// Each method is one transaction. A load without state means an empty vault.
+// Shared by all tabs. S = folded state, C = what one page changes. Each method = one transaction.
 export interface Replica<S, C> {
     load(): Promise<{ head: Head; state?: S }>;
-    // Commits only if the head is still `from`; null means another tab wrote first.
+    // Null: head is not `from` any more, other tab wrote first.
     commit(from: Head, change: C, cursor: string, count: number): Promise<Head | null>;
     reset(): Promise<void>;
 }
 
-// The tab's own state: replaced on load; fold applies a page whose first row sits at server position `at`,
-// and returns what it changed.
+// `at` = server position of page's first row.
 export interface Sink<S, C> {
     replace(state?: S): void;
     fold(rows: readonly Row[], at: number): Promise<C>;
@@ -34,7 +31,7 @@ export interface Sink<S, C> {
 
 export type Fetch = (cursor: string | null) => Promise<Page>;
 
-// The server refuses the stored cursor: its secret changed, or a restore lost the cursor's row.
+// Its secret changed, or restore lost cursor's row.
 export class CursorRejected extends Error {
     constructor() {
         super("The server rejected the sync cursor.");
@@ -43,7 +40,7 @@ export class CursorRejected extends Error {
 
 const EMPTY: Head = { cursor: null, count: 0, tag: "" };
 
-// Keeps nothing: every load starts from an empty vault. For a device that keeps no copy.
+// For device that keeps no copy.
 export function volatile<S, C>(from: Head = EMPTY): Replica<S, C> {
     let head = from;
     let n = 0;
@@ -67,7 +64,7 @@ export class Mirror<S, C> {
         this.sink = sink;
     }
 
-    // Synced here before? If not, sink is empty because nobody asked, not because vault is.
+    // No: sink is empty because nobody asked, not because vault is.
     get isKnown(): boolean {
         return this.head?.cursor != null;
     }
@@ -78,13 +75,12 @@ export class Mirror<S, C> {
         this.sink.replace(state);
     }
 
-    // The device stops keeping a copy: sync goes on from the same position, in memory only.
+    // Goes on from same position, in memory.
     detach(): void {
         this.replica = volatile(this.head ?? undefined);
     }
 
-    // On success the sink holds the fold of exactly the server's rows as of the last page, in server order.
-    // A refused cursor resets the replica and starts over, once.
+    // Afterwards sink = fold of server's rows as of last page. Refused cursor: start over, once.
     async sync(fetch: Fetch): Promise<void> {
         if (!this.head) await this.load();
         let resets = 0;
@@ -100,13 +96,13 @@ export class Mirror<S, C> {
                 continue;
             }
             if (page.more && page.items.length === 0) throw new Error("The server sent an empty page. Reload to try again.");
-            // Nothing new: the replica stays as it is, and other tabs keep their heads.
+            // No write: other tabs keep their heads.
             if (page.items.length === 0 && page.cursor === head.cursor) return;
             let next: Head | null;
             try {
                 next = await this.replica.commit(head, await this.sink.fold(page.items, head.count), page.cursor, head.count + page.items.length);
             } catch (e) {
-                this.head = null; // the sink holds a page the replica may lack: reload before syncing again
+                this.head = null; // sink may be ahead of replica: reload first
                 throw e;
             }
             if (!next) {

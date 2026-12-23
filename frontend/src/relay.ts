@@ -2,7 +2,7 @@ import { api, ApiError } from "./api.ts";
 import { decode } from "./lib/b64.ts";
 import { openReply, seal, type SealKey, type Sealed } from "./lib/seal.ts";
 
-// Cached for the page's life; refetched once if the server's secret, and so its kid, changed.
+// Fetched again once if `kid` is refused: server's secret changed.
 let key: Promise<SealKey> | null = null;
 
 function sealKey(refetch: boolean): Promise<SealKey> {
@@ -44,7 +44,7 @@ export const ddg = {
         return (await call<{ address: string }>("generate", { token })).body.address;
     },
 
-    // Turns forwarding on or off at DuckDuckGo; null when the address is not on this account.
+    // Null: address is not on this account.
     async setActive(token: string, address: string, active: boolean): Promise<boolean | null> {
         return (await call<{ active: boolean | null }>("status", { token, active }, { address })).body.active;
     },

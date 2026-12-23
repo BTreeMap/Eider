@@ -18,7 +18,7 @@ export interface Sealed {
     reply: CryptoKey;
 }
 
-// Envelope "<kid>.<b64url(enc ‖ ct)>", matching the server's seal.rs.
+// Same envelope as src/seal.rs: "<kid>.<b64url(enc ‖ ct)>".
 export async function seal(key: SealKey, path: string, fields: object, now = Date.now()): Promise<Sealed> {
     const recipientPublicKey = await suite.kem.importKey("raw", key.publicKey.buffer, true);
     const sender = await suite.createSenderContext({ recipientPublicKey, info: te.encode("eider relay v1") });

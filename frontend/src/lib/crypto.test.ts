@@ -1,5 +1,5 @@
-// Key hierarchy: PRF output -> KEK (HKDF-SHA256) -> wraps DEK (AES-KW) -> seals items (AES-256-GCM).
-// Checked against node:crypto, which shares no code with the WebCrypto calls in crypto.ts.
+// PRF → KEK (HKDF-SHA256) → wraps DEK (AES-KW) → seals items (AES-256-GCM).
+// Checked against node:crypto, which shares no code with crypto.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCipheriv, createDecipheriv, hkdfSync } from "node:crypto";

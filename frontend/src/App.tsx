@@ -9,8 +9,7 @@ import { Locked } from "./ui/Locked.tsx";
 import { Unlocked } from "./ui/Unlocked.tsx";
 import { Vault, type Keys } from "./vault.ts";
 
-// With "Stay unlocked" on, a page load reopens the vault from the keys this browser kept. An ended
-// session (expired, or the user deleted) drops them, and the passkey prompt takes over.
+// "Stay unlocked": reload opens vault with kept keys. Ended session drops them.
 async function restore(): Promise<Vault | null> {
     const keys = isOn("stay") ? await kept.get() : undefined;
     if (!keys) return null;
@@ -22,14 +21,14 @@ async function restore(): Promise<Vault | null> {
     }
 }
 
-// Starts once per page load, before the first render.
+// Once per page load, before first render.
 const restoring = restore();
 
 export function App() {
     const [vault, setVault] = useState<Vault | null>(null);
     const [restored, setRestored] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    // A browser that has unlocked before opens the passkey prompt on load, but not right after Lock.
+    // Prompt on load if browser unlocked before, but not right after Lock.
     const [auto, setAuto] = useState(() => isOn("prompt") && recall("returning") === "1");
 
     useEffect(() => {
@@ -39,7 +38,7 @@ export function App() {
         });
     }, []);
 
-    // Session over: expired, or user deleted. Shows only once server answers.
+    // Server may answer late, vault shows meanwhile.
     useEffect(() => {
         vault?.opened.catch(() => {
             void kept.clear();
@@ -48,7 +47,7 @@ export function App() {
         });
     }, [vault]);
 
-    // Stay unlocked turned off in another tab: this tab stops keeping a copy too.
+    // Turned off in other tab: this one stops keeping too.
     useEffect(() => vault ? watch("stay", (on) => void (on || vault.forget())) : undefined, [vault]);
 
     const unlock = async (keys: Keys) => {

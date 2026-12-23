@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { amend, move, open, shown, start } from "../lib/trail.ts";
 
-// The browser's back and forward buttons move along the trail.
 export function useTrail<V>(first: V) {
     const [trail, setTrail] = useState(() => start(first));
     useEffect(() => {
@@ -11,7 +10,7 @@ export function useTrail<V>(first: V) {
         return () => removeEventListener("popstate", onMove);
     }, []);
 
-    // Both stay the same function, so rows that hold them do not redraw.
+    // Same functions for ever: rows that hold them do not redraw.
     const go = useCallback((view: V) => {
         history.pushState((history.state ?? 0) + 1, "");
         setTrail((t) => open(t, view));

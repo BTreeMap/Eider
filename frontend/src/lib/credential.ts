@@ -9,7 +9,7 @@ export function prfOutput(cred: PublicKeyCredential): ArrayBuffer | undefined {
     return new Uint8Array(first.buffer, first.byteOffset, first.byteLength).slice().buffer;
 }
 
-// Built field by field, with no extension results, so PRF output can never reach the server.
+// Field by field, no extension results: PRF output never reaches server.
 export function attestation(cred: PublicKeyCredential): Json {
     const r = cred.response as AuthenticatorAttestationResponse;
     return {

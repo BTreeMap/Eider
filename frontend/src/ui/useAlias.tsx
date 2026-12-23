@@ -9,7 +9,7 @@ import { AliasTile } from "./AliasTile.tsx";
 import { nameOf } from "./names.ts";
 import { useAction } from "./useAction.ts";
 
-// What can be done with an alias, in its row and on its page.
+// For row and page alike.
 export function useAlias(vault: Vault, a: Alias, account: Account | undefined) {
     const { busy, error, run } = useAction();
     const [question, confirm] = useConfirm();
@@ -20,7 +20,7 @@ export function useAlias(vault: Vault, a: Alias, account: Account | undefined) {
         const ask = { tile, title: `Archive ${nameOf(a)}?`, body: "Email still arrives.", action: "Archive", onStop: () => setOn("archive", false) };
         if (a.archived || !isOn("archive") || (await confirm(ask))) void save({ archived: !a.archived });
     };
-    // Deactivating stops email, so it always asks. Reactivating only brings it back.
+    // Deactivate stops mail, so asks. Reactivate undoes itself.
     const power = async () => {
         const ask = { tile, title: `Deactivate ${nameOf(a)}?`, body: "Email to this alias stops arriving.", action: "Deactivate" };
         if (a.active && !(await confirm(ask))) return;

@@ -1,6 +1,6 @@
 import { addRecent, parseRecent, recentFor, type Recent } from "./lib/recent.ts";
 
-// Preferences kept on this device only, never synced. Storage can be unavailable; a lost preference only costs a default.
+// Never synced. Without storage defaults apply.
 export function recall(key: string): string | null {
     try {
         return localStorage.getItem(`eider.${key}`);
@@ -13,7 +13,7 @@ export function remember(key: string, value: string): void {
     try {
         localStorage.setItem(`eider.${key}`, value);
     } catch {
-        // The default is fine.
+        // Default is fine.
     }
 }
 
@@ -25,13 +25,12 @@ export function forget(key: string): void {
     }
 }
 
-// On unless turned off: "stay" keeps the vault unlocked across reloads, "prompt" opens the passkey prompt on
-// load, "sites" limits Site to web addresses when edited here, "archive" asks before archiving.
+// On unless turned off.
 export type Switch = "stay" | "prompt" | "sites" | "archive";
 export const isOn = (s: Switch) => recall(s) !== "off";
 export const setOn = (s: Switch, on: boolean) => remember(s, on ? "on" : "off");
 
-// Calls back when another tab of this browser turns the switch on or off. Returns the unsubscribe.
+// Turned in other tab. Returns unsubscribe.
 export function watch(s: Switch, onChange: (on: boolean) => void): () => void {
     const listener = (e: StorageEvent) => {
         if (e.key === `eider.${s}`) onChange(e.newValue !== "off");
@@ -40,8 +39,7 @@ export function watch(s: Switch, onChange: (on: boolean) => void): () => void {
     return () => removeEventListener("storage", listener);
 }
 
-// The Recent list (lib/recent.ts). Stored only while Stay unlocked is on; off, it lasts the visit in memory.
-// Lock and switching Stay unlocked off clear it; opening as another user drops the last user's list.
+// Stored only while "Stay unlocked" is on, else in memory. Lock clears it, other user too.
 let visit: Recent | null = null;
 const current = () => (isOn("stay") ? parseRecent(recall("recent")) : visit);
 
