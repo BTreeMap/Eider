@@ -1,6 +1,25 @@
 services:
+  eider:
+    image: ghcr.io/btreemap/eider:${EIDER_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://eider:eider@postgres:5432/eider
+      EIDER_SERVER_SECRET: ${EIDER_SERVER_SECRET:?set it in .env to the output of openssl rand -hex 32}
+      EIDER_ORIGIN: ${EIDER_ORIGIN:-http://localhost:8080}
+      EIDER_RP_ID: ${EIDER_RP_ID:-localhost}
+    ports:
+      - 127.0.0.1:8080:8080
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
   postgres:
-    image: postgres:18-alpine3.23
+    image: postgres:18-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: eider
       POSTGRES_PASSWORD: eider
@@ -8,26 +27,10 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U eider -d eider"]
+      # -h: socket answers while database is still being set up
+      test: pg_isready -h localhost -U eider
       interval: 5s
-      timeout: 5s
-      retries: 10
-
-  eider:
-    image: ghcr.io/btreemap/eider:${EIDER_IMAGE_TAG:-latest}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      DATABASE_URL: postgres://eider:eider@postgres:5432/eider
-      EIDER_SERVER_SECRET: ${EIDER_SERVER_SECRET:?set a random secret of at least 32 bytes}
-      EIDER_RP_ID: ${EIDER_RP_ID:-localhost}
-      EIDER_ORIGIN: ${EIDER_ORIGIN:-http://localhost:8080}
-    ports:
-      - "8080:8080"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+      start_period: 1m
 
 volumes:
   pgdata:

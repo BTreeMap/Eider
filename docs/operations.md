@@ -6,7 +6,7 @@ This document covers deployment, users, the trust model, recovery and configurat
 
 ## Deployment model
 
-Eider does not terminate TLS, and browsers offer passkeys only over HTTPS or on `localhost`, so port 8080 needs a reverse proxy or a tunnel in front of it.
+Eider does not terminate TLS, and browsers offer passkeys only over HTTPS or on `localhost`, so port 8080 needs a reverse proxy or a tunnel in front of it. The compose file publishes the port on `127.0.0.1` only, for a proxy on the same host.
 
 `EIDER_ORIGIN` is the exact origin that users open, and `EIDER_RP_ID` is the WebAuthn relying party ID, the domain to which every passkey is bound. The latter is permanent: under another value, existing passkeys no longer work and every vault stays locked. A parent domain such as `example.com` allows a later move between its subdomains, but it also lets every subdomain request assertions from these passkeys.
 
@@ -84,9 +84,13 @@ Changes made after the backup are lost from the list, although aliases created s
 
 ## Upgrades
 
+`docker compose pull` and `docker compose up -d` install the newest image of the main branch, or the release named by `EIDER_IMAGE_TAG`.
+
 Eider applies its schema migrations when it starts and records them in the database. An older image refuses to start on a database that a newer one has migrated, so take a backup before an upgrade: restoring it is the only way back.
 
 ## Configuration
+
+The compose file sets `DATABASE_URL` and passes every other variable in `.env` to Eider. `docker compose up -d` applies a change. Without a value for `EIDER_ORIGIN` and `EIDER_RP_ID` it uses `http://localhost:8080` and `localhost`.
 
 | Variable | Default | Meaning |
 |---|---|---|
