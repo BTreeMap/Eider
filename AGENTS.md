@@ -55,7 +55,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Page = one statement: passkey check, cursor check, rows (`items::page`). `limit + 1` rows say `more`. Ends at `PAGE_ROWS` (1000) or once `PAGE_BYTES` (1 MiB) came before next row; first row always fits; cut row's ciphertext never read.
 - Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Empty page with same cursor writes nothing. Failed commit: next sync reloads. Refused cursor (400 `cursor`: secret changed, or cursor's row gone after restore) = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
 - `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). Restore step in `docs/operations.md` moves `seq` past old values, so no new row takes number a device saw; keep it valid.
-- Input: take all that standard allows, and some drift: longer, padded, other case. Refuse only what no honest client sends, such as NUL, which PostgreSQL text cannot hold: 4xx before query, never 500. Output: exactly as standard says.
+- Input: take all that standard allows, and some drift: longer, padded, other case. Refuse only what no honest client sends, such as NUL, which PostgreSQL text cannot hold: 4xx, never 500, and honest requests pay nothing for check. Output: exactly as standard says.
 
 ## 3. Server keeps no session or request state
 
