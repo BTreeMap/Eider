@@ -31,6 +31,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Crypto split: browser and wire = standard primitives (WebCrypto, HPKE). Server-internal hash, MAC, KDF = BLAKE3; every server key via `blake3::derive_key` from `EIDER_SERVER_SECRET` (`keys.rs`).
 - Relay: DuckDuckGo refuses browser calls, so server relays, keeps nothing. HPKE (RFC 9180) to server key seals access token, passphrase, and requested `active` (proxy cannot flip forwarding). Username, alias address, status answer travel clear. `seal::tests::opens_browser_envelope` pins envelope; change on purpose = regenerate from `frontend/src/lib/seal.ts`.
 - DuckDuckGo calls always send real DuckDuckGo Android app User-Agent (`USER_AGENT` in `ddg.rs`). Never custom UA.
+- Stand-ins for DuckDuckGo (tests, pictures, comments) answer as it does: private address = three English words, `amaze-gem-spider@duck.com`; personal = chosen name, `alice@duck.com`.
 
 ## 2. Stored data never breaks
 
