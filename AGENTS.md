@@ -26,7 +26,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Server never sees plaintext, PRF output, KEK or DEK. Build passkey JSON sent to server field by field.
 - Identity lives inside plaintext (alias `Address`, account `Username`); no ids or versions outside ciphertext. Padding makes create, edit, status, sign-in rows same size.
 - Passkeys only way in. No recovery code, no bypass.
-- Stay unlocked (device switch, default on): unlock stores non-extractable CryptoKeys in IndexedDB (`kept`); page load reopens vault from them before first render. Delete on Lock, switch off, or 401 at reopen (`Vault.open` rethrows unauthorized; other errors show stored vault).
+- Stay unlocked (device switch, default on): unlock stores non-extractable CryptoKeys in IndexedDB (`kept`); page load reopens vault from them before first render. Delete on Lock, switch off, or 401 at reopen. Stored vault shows at once and syncs behind (`Vault.opened`, fails only on 401); nothing stored = `Vault.open` waits for first sync, else empty vault would lie. Opening sync = first in `flushing`: tab never runs two syncs at once.
 - Device state plain: device protects it (disk encryption, screen lock). Encrypt only what server stores or relays. Persist only in IndexedDB and localStorage. Stay unlocked off = device keeps nothing readable: fold and Recent in memory (`volatile`), each open downloads vault. Lock and switch off (any tab, `watch`) delete stored fold and Recent (`Vault.forget`); outbox stays (sealed rows).
 - Crypto split: browser and wire = standard primitives (WebCrypto, HPKE). Server-internal hash, MAC, KDF = BLAKE3; every server key via `blake3::derive_key` from `EIDER_SERVER_SECRET` (`keys.rs`).
 - Relay: DuckDuckGo refuses browser calls, so server relays, keeps nothing. HPKE (RFC 9180) to server key seals access token, passphrase, and requested `active` (proxy cannot flip forwarding). Username, alias address, status answer travel clear. `seal::tests::opens_browser_envelope` pins envelope; change on purpose = regenerate from `frontend/src/lib/seal.ts`.
@@ -74,7 +74,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 ## 6. Least code, least runtime
 
 - First check problem exists, then simplest design. Prefer deleting to adding. One implementation per concern. Abstraction only for second real use.
-- Comments rare: only what code cannot say. No doc comments restating names. Files small, single-purpose.
+- Comments rare, caveman, one line if possible: only what code cannot say. No doc comments restating names. Files small, single-purpose.
 - Dependencies latest stable. Official actions pinned to `v{major}`.
 - `frontend/src/lib/` = pure core: imports nothing outside itself (npm fine), `.ts` extensions, runs under `node --test`.
 - Hot paths at their bound. Server: page O(limit + log rows), save O(log rows), one query each. Client: per update O(changed) beyond one copy of alias list; never O(aliases × anything). Search: lowercased haystack per alias object; query holding last one searches last hits only (`searcher`).
@@ -85,7 +85,8 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 ## 7. UI calm, exact, consistent
 
 Look:
-- Look and small controls = `frontend/src/kit/`, same files as in Lynx and Serval. Read its `README.md` before any screen work. Change there = same change in all three. App's own CSS (`src/index.css`) stays tiny: new class only when kit has none. No Tailwind, no web font, no second icon set. Import through `#kit/` (`imports` in `package.json`).
+- What server alone knows (passkeys) = kit `Source` + `useAnswer`; vault itself never goes there. Lock = `forgetAll`.
+- Look and small controls = `frontend/src/kit/`, same files as in Lynx, Serval and Nuthatch. Read its `README.md` before any screen work. Change there = same change in all four. App's own CSS (`src/index.css`) stays tiny: new class only when kit has none. No Tailwind, no web font, no second icon set. Import through `#kit/` (`imports` in `package.json`).
 - Tone of alias = its Site, else its address. Letter tile, no fetched site icon: fetch would tell third party what aliases exist.
 - `src/face.tsx` and `icon/mark.svg` hold same shapes; test compares them. Icon regenerated = check `Face` too.
 - Transient state never moves page. Save status in header: hidden until save takes over 1.5 s (`.slow`, CSS delay, no timers); failed save = "Not saved", tap retries.

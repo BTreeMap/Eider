@@ -43,6 +43,8 @@ export class Vault {
     private flushing: Promise<void> = Promise.resolve();
     private listeners = new Set<() => void>();
     private snapshot: Snapshot = { ...this.state, pending: 0, error: null };
+    // Sync started by opening. Fails only if session is over: then lock.
+    opened: Promise<void> = Promise.resolve();
 
     private constructor(keys: Keys, db: IDBDatabase, keep: boolean) {
         this.keys = keys;
@@ -68,16 +70,24 @@ export class Vault {
         [...entries.keys()].forEach((key, i) => v.outbox.set(key, bodies[i]));
         v.stale = true;
         v.emit();
-        // An ended session ends the open; other failures (offline) still show the stored vault.
-        await v.sync().catch((e) => {
+        // Stored vault shows while server is asked, as offline. None stored: nothing to show yet.
+        v.opened = v.catchUp();
+        v.flushing = v.opened; // save meanwhile waits: one sync at a time per tab
+        if (!v.mirror.isKnown) await v.opened;
+        return v;
+    }
+
+    private async catchUp(): Promise<void> {
+        try {
+            await this.sync();
+        } catch (e) {
             if (e instanceof ApiError && e.code === "unauthorized") {
-                v.lock();
+                this.lock();
                 throw e;
             }
-            v.fail(e);
-        });
-        void v.flush();
-        return v;
+            this.fail(e);
+        }
+        void this.flush();
     }
 
     subscribe = (listener: () => void) => {
