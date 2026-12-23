@@ -60,7 +60,7 @@ impl MacKey {
     }
 }
 
-// body ‖ tag, with the tag the last TAG_LEN bytes; shorter input has no tag.
+// body ‖ tag
 fn split_tag(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     let split = bytes.len().checked_sub(TAG_LEN)?;
     Some(bytes.split_at(split))
@@ -135,7 +135,7 @@ mod tests {
 mod proofs {
     use super::*;
 
-    // Splitting never panics, keeps every byte, and yields a full tag exactly when one fits.
+    // Never panics, loses no byte.
     #[kani::proof]
     #[kani::unwind(40)]
     fn split_tag_partitions() {
@@ -154,8 +154,7 @@ mod proofs {
         }
     }
 
-    // A token issued at time t with lifetime ttl is accepted exactly during [t, t + ttl],
-    // with no overflow near u64::MAX.
+    // Exactly [t, t + ttl], also near u64::MAX.
     #[kani::proof]
     fn tokens_live_for_their_ttl() {
         let (issued, ttl, now): (u64, u64, u64) = (kani::any(), kani::any(), kani::any());

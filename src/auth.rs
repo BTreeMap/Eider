@@ -14,16 +14,15 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 use crate::db::credentials::Active;
 use crate::token::{MacKey, now_ms};
 
-// One passkey prompt, login or registration: the browser's timeout and the ceremony token's lifetime.
+// Browser's prompt and server's token end together.
 pub const CEREMONY_TTL: Duration = Duration::from_secs(30);
 pub const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 const FRESH_MS: u64 = 120_000;
 pub const FRESH_TTL: Duration = Duration::from_millis(FRESH_MS);
 const SESSION_COOKIE: &str = "eider_session";
 
-// Constructed only in this module: from a MAC-verified session or ceremony, an
-// invite, or a verified assertion. Vault queries take a UserId, so no handler can
-// reach another user's rows with an id taken from a request.
+// Built only here, from verified session, ceremony, invite or assertion.
+// Vault queries take it, so id from request reaches nobody's rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UserId(Uuid);
 
@@ -38,8 +37,7 @@ impl UserId {
     }
 }
 
-// Proof that a WebAuthn ceremony for this user verified just now. Constructed only
-// by verify_login and verify_registration; issuing a session consumes one.
+// Proof of passkey just now. Built only by verify_login, verify_registration. Session costs one.
 pub struct Asserted(UserId);
 
 impl Asserted {
@@ -61,8 +59,7 @@ enum Ceremony {
     },
 }
 
-// What a registration enrolls. Adding a passkey needs the user to still exist when it finishes, so a
-// registration under way cannot bring back a user deleted meanwhile.
+// Added passkey needs user to still exist at end: registration cannot bring back deleted one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Enroll {
@@ -90,8 +87,7 @@ impl Session {
     }
 }
 
-// Sudo mode: passkey changes need a session issued at most FRESH_MS ago. A session
-// stamped in the future (server clock stepped back) is not fresh.
+// Session from future is not fresh: server clock stepped back.
 pub const fn fresh_at(iat: u64, now: u64) -> bool {
     iat <= now && now - iat <= FRESH_MS
 }
@@ -151,7 +147,7 @@ pub fn registration_state(
     }
 }
 
-// The credential row names its owner, so a verified assertion proves that user.
+// Credential row names its owner.
 pub fn verify_login(
     webauthn: &Webauthn,
     state: DiscoverableAuthentication,
@@ -280,8 +276,7 @@ mod tests {
 mod proofs {
     use super::*;
 
-    // Freshness means exactly iat <= now <= iat + FRESH_MS, for every pair of
-    // u64 timestamps, with no overflow.
+    // Exactly iat <= now <= iat + FRESH_MS, for every u64, no overflow.
     #[kani::proof]
     fn fresh_at_is_the_window() {
         let (iat, now): (u64, u64) = (kani::any(), kani::any());
@@ -290,7 +285,7 @@ mod proofs {
         assert_eq!(fresh_at(iat, now), spec);
     }
 
-    // Freshness only ends: once stale, a session stays stale as time moves on.
+    // Stale stays stale.
     #[kani::proof]
     fn staleness_is_permanent() {
         let (iat, now, later): (u64, u64, u64) = (kani::any(), kani::any(), kani::any());
@@ -301,7 +296,6 @@ mod proofs {
         }
     }
 
-    // A session is fresh at the moment it is issued.
     #[kani::proof]
     fn fresh_when_issued() {
         let now: u64 = kani::any();

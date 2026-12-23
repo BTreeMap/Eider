@@ -44,7 +44,7 @@ pub fn router(app: Arc<App>) -> Router {
         .with_state(app)
 }
 
-// Cookie auth needs CSRF defence beyond SameSite; reject foreign writes.
+// SameSite alone is not enough against CSRF.
 async fn same_origin(
     State(app): State<Arc<App>>,
     req: Request,
@@ -74,8 +74,8 @@ impl FromRequestParts<Arc<App>> for Session {
     }
 }
 
-// The session cookie alone, unchecked against the database. Only for handlers whose one statement
-// requires an active passkey itself (items::page, items::append), so a page and a save are one query.
+// Not checked against database. Only for handlers whose one statement requires active passkey itself
+// (items::page, items::append): page and save stay one query.
 pub struct SessionCookie(pub UserId);
 
 impl FromRequestParts<Arc<App>> for SessionCookie {
@@ -88,7 +88,7 @@ impl FromRequestParts<Arc<App>> for SessionCookie {
     }
 }
 
-// A session counts only while its user has an active passkey, so a deleted user's sessions stop at once.
+// Active passkey needed: deleted user's sessions end at once.
 async fn signed_in(app: &App, headers: &HeaderMap) -> Result<crate::auth::Session, ApiError> {
     let session = crate::auth::session(headers, &app.keys.session).ok_or(ApiError::Unauthorized)?;
     if credentials::has_active(&app.db, session.user).await? {
@@ -98,7 +98,7 @@ async fn signed_in(app: &App, headers: &HeaderMap) -> Result<crate::auth::Sessio
     }
 }
 
-// A session issued within FRESH_TTL; required to add or revoke passkeys.
+// To add or revoke passkeys.
 pub struct FreshSession(pub UserId);
 
 impl FromRequestParts<Arc<App>> for FreshSession {

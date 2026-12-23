@@ -51,7 +51,7 @@ pub async fn serve(uri: Uri, headers: HeaderMap) -> Response {
     (common, [(CONTENT_TYPE, mime.as_ref())], security, file.data).into_response()
 }
 
-// HTML takes CDN and browser defaults; a long-cached page would point at deleted bundles.
+// HTML stays uncached: old page would ask for deleted bundles.
 fn cache_control(path: &str) -> Option<&'static str> {
     if path.starts_with("assets/") {
         Some("public, max-age=31536000, immutable")

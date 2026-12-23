@@ -9,11 +9,10 @@ use super::{ApiError, SessionCookie};
 use crate::app::App;
 use crate::db::items::{self, Item, Page};
 
-// A page holds at most PAGE_ROWS rows and about PAGE_BYTES of ciphertext, whichever ends it first.
+// Page ends at whichever comes first.
 const PAGE_ROWS: i64 = 1000;
 const PAGE_BYTES: i64 = 1 << 20;
-// The largest row the client makes, every field at its cap and every character escaped, is about
-// 26 KiB (frontend/src/lib/vault.test.ts); the rest is room for fields to come.
+// Largest row of client is about 26 KiB (frontend/src/lib/vault.test.ts), rest is room for new fields.
 const MAX_CIPHERTEXT_LEN: usize = 32 * 1024;
 
 #[derive(Serialize, Deserialize)]

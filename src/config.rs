@@ -33,8 +33,7 @@ impl Config {
     }
 }
 
-// `[::]` takes IPv4 connections too. A kernel without IPv6 cannot open such a socket, and there `0.0.0.0` is
-// every interface.
+// `[::]` takes IPv4 too, but fails on kernel without IPv6.
 fn or_ipv4(addr: SocketAddr) -> SocketAddr {
     if addr.ip() == Ipv6Addr::UNSPECIFIED && TcpSocket::new_v6().is_err() {
         return (Ipv4Addr::UNSPECIFIED, addr.port()).into();
