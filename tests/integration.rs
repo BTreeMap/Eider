@@ -956,7 +956,7 @@ async fn passkeys_rename_with_an_ordinary_session() {
         "label is trimmed and saved: {labels:?}"
     );
 
-    for bad in ["", "   ", &"x".repeat(65)] {
+    for bad in ["", "   ", &"x".repeat(65), "a\0b"] {
         let (s, body) = h.call("POST", &rename(&a), Some(&stale), label(bad)).await;
         assert_eq!(
             (s, &body["error"]),

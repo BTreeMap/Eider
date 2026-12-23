@@ -216,7 +216,8 @@ fn credential_id(id: &str) -> Result<Vec<u8>, ApiError> {
 
 fn label(raw: &str) -> Result<&str, ApiError> {
     let label = raw.trim();
-    if label.is_empty() || label.chars().count() > MAX_LABEL_LEN {
+    // PostgreSQL text cannot hold NUL
+    if label.is_empty() || label.chars().count() > MAX_LABEL_LEN || label.contains('\0') {
         return Err(ApiError::BadRequest("label"));
     }
     Ok(label)
