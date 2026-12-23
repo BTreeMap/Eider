@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 
-// Drives a running server with Chrome's virtual PRF authenticator.
+// Real server, Chrome's virtual PRF authenticator.
 // EIDER_URL=http://localhost:8080 EIDER_INVITE=$(eider invite) npm run e2e
 const BASE = process.env.EIDER_URL ?? "http://localhost:8080";
 const invite = process.env.EIDER_INVITE;
@@ -32,9 +32,7 @@ const tab = (name, p = page) => p.locator("nav").getByRole("button", { name, exa
 const field = (name, p = page) => p.locator("main").getByLabel(name, { exact: true });
 const press = (name, p = page) => p.locator("main").getByRole("button", { name, exact: true }).click();
 const back = () => page.getByRole("button", { name: "Back" }).click();
-// Saves sync in the background; the header shows a spinner or "Not saved" until they land.
 const synced = (p = page) => p.waitForFunction(() => !document.querySelector('header [aria-label="Saving"]') && !/Not saved/.test(document.querySelector("header").textContent));
-// The vault is open: the accounts tab lists this account.
 const listed = (p = page) => p.getByRole("button", { name: /^alice@duck\.com \d/ });
 const reopened = async (p = page) => {
     await tab("Accounts", p).click({ timeout: 15000 });
@@ -44,7 +42,7 @@ const choose = async (of, action) => {
     await press(`More for ${of}`);
     await page.getByRole("menuitem", { name: action, exact: true }).click();
 };
-// Archiving asks first (answer "ask"), until "Do not ask again" is ticked (answer "stop"). Undoing never asks.
+// "ask" answers question, "stop" ticks "Do not ask again" too. Undo never asks.
 const dialog = () => page.getByRole("dialog");
 const archived = () => page.locator("main").getByRole("button", { name: /^Archived/ });
 const archive = async (answer) => {
@@ -67,10 +65,10 @@ const signIn = async (token) => {
     await field("Access token").fill(token);
     await press("Sign in");
 };
-// How many rows the server holds for this user (one page holds them all here).
+// One page holds them all here.
 const rows = () => page.evaluate(async () => (await (await fetch("/api/v1/items")).json()).items.length);
 
-// What this browser stores: every database name, and how many accounts the vault's fold holds.
+// Database names, and accounts in stored fold.
 const stored = () =>
     page.evaluate(async () => {
         const names = (await indexedDB.databases()).map((d) => d.name);
@@ -88,7 +86,7 @@ const stored = () =>
         db.close();
         return { names, accounts };
     });
-// A database in an older layout, which opening the vault must delete.
+// Older layout: opening vault must delete it.
 const OLD = "eider-00000000-0000-4000-8000-000000000000";
 
 await page.goto(BASE);
@@ -103,7 +101,7 @@ await press("Sign in to one");
 await signIn("tok-123");
 await field("Site").waitFor();
 await synced();
-// Chrome's URL parser accepts "my bank" as a host; the site check must still refuse it.
+// Chrome takes "my bank" as host, site check must not.
 await field("Site").fill("my bank");
 await press("Create");
 await page.getByText("Enter a web address, like github.com.").waitFor();
@@ -123,8 +121,7 @@ await press("Unlock");
 await reopened();
 step("lock waits for a tap; unlocked again, account decrypted from server");
 
-// "Stay unlocked" (on by default) reopens the vault on reload without a passkey; turned off, the
-// passkey prompt opens on load instead, and no tab keeps the vault on the device.
+// On: reload opens vault without passkey. Off: prompt comes, no tab keeps vault.
 let logins = 0;
 page.on("requestfinished", (r) => r.url().endsWith("/api/v1/login/finish") && logins++);
 await page.reload();
@@ -137,7 +134,7 @@ await reopened(other);
 await tab("Settings").click();
 await page.getByRole("switch", { name: "Stay unlocked" }).click();
 if ((await stored()).accounts !== 0) throw new Error("turning Stay unlocked off left the vault on the device");
-// The other tab saves and syncs after the switch went off; it must not store the vault again.
+// Other tab syncs after switch went off: must not store vault again.
 const pulled = other.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/items" && r.request().method() === "GET");
 await listed(other).click();
 await field("Notes", other).fill("laptop");
@@ -155,7 +152,6 @@ await page.getByRole("switch", { name: "Stay unlocked" }).click();
 await tab("Accounts").click();
 step("with Stay unlocked off, a reload opens the passkey prompt, syncs, and no tab stores the vault");
 
-// An edit appends a newer row for the same item; after a reload the newest row must win.
 await archive("ask");
 await unarchive();
 await page.reload();
@@ -164,7 +160,6 @@ if (await archived().count()) throw new Error("newest edit lost after reload: st
 step("edits append rows and the newest wins after reload");
 await archive("stop");
 
-// Signing in to a known account refreshes its token in place: one account, notes and archive flag kept.
 await signIn("tok-456");
 await field("Duck address").waitFor();
 await synced();
@@ -178,7 +173,7 @@ await archive();
 if (await dialog().count()) throw new Error("archiving asked again after Do not ask again");
 step("archiving asks first, until told not to");
 
-// An edit the server never received waits in the outbox: the header says so, and the next open sends it once.
+// Server never got it: waits in outbox, goes out once at next open.
 const before = await rows();
 await page.route("**/api/v1/items", (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
 await archived().click();
@@ -191,7 +186,7 @@ await synced();
 if ((await rows()) !== before + 1) throw new Error(`expected the outbox to send one row, the server went from ${before} to ${await rows()}`);
 step("an unsent edit waits in the outbox and goes out once on the next open");
 
-// DuckDuckGo is not here to answer, so its part of the relay is played by the test.
+// DuckDuckGo is played by test.
 await page.route("**/api/v1/ddg/generate", (r) => r.fulfill({ json: { address: "quiet-lake-heron" } }));
 await page.route("**/api/v1/ddg/status", (r) => r.fulfill({ json: { active: false } }));
 await tab("Create").click();
@@ -203,7 +198,7 @@ await field("Site").waitFor();
 await synced();
 step("a new alias shows its address, and its site is cut from a pasted link");
 
-// A list looks as it did when the user comes back from one of its aliases.
+// List must look as it did.
 const row = page.getByRole("button", { name: "shop.example quiet-lake-heron@duck.com" });
 await tab("Aliases").click();
 await page.getByRole("searchbox").fill("lake");
@@ -236,15 +231,13 @@ await synced();
 await page.unrouteAll();
 step("writing goes through DuckDuckGo's address, and deactivating always asks");
 
-// The session is still fresh from sign-in, so answer the first passkey change with reauth,
-// as the server would after two minutes, to drive the confirmation path (a sign-in bound to this user).
+// Session is fresh, so test answers reauth as server would after two minutes.
 let confirms = 0;
 page.on("requestfinished", (r) => r.url().endsWith("/api/v1/login/finish") && r.postData()?.includes('"user_id"') && confirms++);
 const reauthOnce = (pattern) =>
     page.route(pattern, (route) => route.fulfill({ status: 401, json: { error: "reauth" } }), { times: 1 });
 
-// An idle virtual key with no credential would answer the confirmation prompt and abort it,
-// so the second key starts responding only once the first has confirmed.
+// Key without credential would answer and abort prompt: this one waits for first.
 const second = await authenticator({ transport: "usb", automaticPresenceSimulation: false });
 await reauthOnce("**/api/v1/register/start");
 await page.route("**/api/v1/login/finish", async (route) => {
@@ -260,7 +253,6 @@ if (confirms !== 1) throw new Error(`expected one confirmation, saw ${confirms}`
 step("second passkey added after confirming with the first");
 await page.unrouteAll();
 
-// A label changes nothing about access, so renaming needs no confirmation.
 await passkeys.first().click();
 await page.getByRole("menuitem", { name: "Rename" }).click();
 await page.getByLabel(/^Name of passkey/).fill("  Laptop ");
@@ -283,8 +275,7 @@ await press("Unlock");
 await reopened();
 step("second passkey unlocks the same vault");
 
-// Giving up on a confirmation must leave the session and the unlocked vault as they were. A key with
-// no credential for this site answers the prompt at once and ends it, as a cancel does.
+// Key without credential ends prompt, as cancel does. Session and open vault stay.
 await reauthOnce("**/api/v1/credentials/*/revoke");
 await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: second.authenticatorId, enabled: false });
 const stranger = await authenticator();

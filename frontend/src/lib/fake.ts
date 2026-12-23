@@ -1,4 +1,3 @@
-// Test doubles for sync: the items table, an in-memory replica, tabs.
 import assert from "node:assert/strict";
 import { CursorRejected, Mirror, type Fetch, type Head, type Page, type Replica, type Sink } from "./sync.ts";
 import type { Row } from "./vault.ts";
@@ -7,10 +6,8 @@ export const row = (seq: number): Row => ({ ciphertext: String(seq) });
 export const seqs = (rows: readonly Row[]) => rows.map((r) => Number(r.ciphertext));
 export const sorted = (s: Iterable<number>) => [...s].sort((a, b) => a - b);
 
-// One user's rows. append's lock means one insert in flight at a time, so rows commit in seq order; an insert can
-// roll back and leave its seq unused. A restore goes back to the rows up to some seq, and seq values are never drawn
-// again. A page holds at most `limit` rows and at least one when any follow; `cut` can end it sooner, as the byte
-// budget does.
+// One user's rows, as items::append and items::page behave: commit in seq order, rolled back insert leaves gap,
+// seq is never drawn again after restore, first row always fits. `cut` ends page early, as byte budget does.
 export class Server {
     private next = 1;
     private key = 0;
@@ -52,7 +49,7 @@ export class Server {
         this.pending = null;
     }
 
-    // A new server secret: every cursor signed before it is refused.
+    // Old cursors are refused.
     rotate() {
         this.key++;
     }
@@ -71,8 +68,7 @@ export class Server {
     }
 }
 
-// Folds rows by keeping them in order, the replica verify/tla/Sync.tla describes. Same contract as
-// idb.replica: every call is atomic, commit checks the tag.
+// Contract of idb.replica: every call atomic, commit checks tag.
 export class MemReplica implements Replica<Row[], Row[]> {
     rows: Row[] = [];
     head: Head = { cursor: null, count: 0, tag: "" };
@@ -97,10 +93,10 @@ export class MemReplica implements Replica<Row[], Row[]> {
     }
 }
 
-// Applies nothing; folding a page changes exactly its rows.
+// Keeps rows unread.
 export const blind: Sink<Row[], Row[]> = { replace: () => {}, fold: async (rows) => [...rows] };
 
-// A tab: a Mirror plus the rows its state was folded from, the snapshot its last page saw, and its fetch count.
+// With what its state was folded from, for checks.
 export class Tab {
     view: Row[] = [];
     snap: number[] = [];
@@ -129,7 +125,7 @@ export class Tab {
     }
 }
 
-// Seeded so a failure reproduces.
+// Seeded: failure repeats.
 export function rng(seed: number) {
     return () => {
         seed = (seed + 0x6d2b79f5) | 0;
@@ -139,8 +135,7 @@ export function rng(seed: number) {
     };
 }
 
-// Two tabs on one replica (one handle each) race a writer, rollbacks, restores, secret changes, short pages and
-// reloads; every sync must show its snapshot.
+// Two tabs race writer, rollbacks, restores, new secrets, short pages, reloads. Each sync must show its snapshot.
 export async function randomSchedules(seeds: number, replicas: (seed: number) => Promise<[Replica<Row[], Row[]>, Replica<Row[], Row[]>]>) {
     for (let seed = 1; seed <= seeds; seed++) {
         const rand = rng(seed);

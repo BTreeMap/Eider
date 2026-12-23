@@ -2,9 +2,8 @@ import type { Head, Replica } from "./lib/sync.ts";
 import { SCHEMA, type Log, type Row } from "./lib/vault.ts";
 import type { Keys } from "./vault.ts";
 
-// One database for the user who unlocked here: the folded vault, which the next sync can always rebuild, and
-// the outbox of unsent edits, in arrival order. "eider" beside it keeps the unlocked keys. The name carries the
-// layout: a new layout is a new database, and tidy deletes the old one.
+// One per user: folded vault, which sync can rebuild, and outbox of unsent edits. Keys are in "eider".
+// Layout is in name: new layout = new database, `tidy` deletes old one.
 export const vaultName = (userId: string) => `eider-vault-v2-${userId}`;
 const FOLD = ["accounts", "aliases", "meta"];
 
@@ -12,14 +11,14 @@ export function open(userId: string): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
         const req = indexedDB.open(vaultName(userId), 1);
         req.onupgradeneeded = () => {
-            // Indexed by first, so a load reads items in the order they joined, with no sort.
+            // Index order = join order: no sort at load.
             for (const s of ["accounts", "aliases"]) req.result.createObjectStore(s).createIndex("first", "first");
             req.result.createObjectStore("meta");
             req.result.createObjectStore("outbox", { autoIncrement: true });
         };
         req.onsuccess = () => {
             const db = req.result;
-            // Another page wants this database deleted or upgraded: step aside. Unsent edits are already saved.
+            // Other tab wants it deleted or upgraded: step aside. Unsent edits are saved.
             db.onversionchange = () => {
                 db.close();
                 if (typeof location !== "undefined") location.reload();
@@ -30,8 +29,7 @@ export function open(userId: string): Promise<IDBDatabase> {
     });
 }
 
-// The browser keeps one vault: every other database Eider made, from another user or an older layout, goes.
-// A database still open in another tab goes once that tab steps aside.
+// One vault per browser: databases of other users and layouts go. One still open elsewhere goes when that tab steps aside.
 export async function tidy(userId: string): Promise<void> {
     const keep = new Set(["eider", vaultName(userId)]);
     let all: IDBDatabaseInfo[];
@@ -48,7 +46,7 @@ export async function tidy(userId: string): Promise<void> {
     await Promise.all(all.flatMap(({ name }) => (name?.startsWith("eider") && !keep.has(name) ? [drop(name)] : [])));
 }
 
-// Runs body in one transaction; result() is read once the transaction has committed.
+// `result()` is read after commit.
 function transact<T>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode, body: (t: IDBTransaction) => () => T): Promise<T> {
     return new Promise((resolve, reject) => {
         const t = db.transaction(stores, mode);
@@ -59,7 +57,7 @@ function transact<T>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode
     });
 }
 
-// The head as stored, with the field set its fold was built from.
+// With field set its fold was built from.
 interface Meta extends Head {
     schema: string;
 }
@@ -68,14 +66,14 @@ const meta = (cursor: string | null, count: number): Meta => ({ cursor, count, t
 
 const headOf = ({ cursor, count, tag }: Meta): Head => ({ cursor, count, tag });
 
-// Keys and values from one store or index, in its order.
+// In order of store or index.
 function readAll(from: IDBObjectStore | IDBIndex): () => Map<IDBValidKey, unknown> {
     const keys = from.getAllKeys();
     const values = from.getAll();
     return () => new Map(keys.result.map((k, i) => [k, values.result[i]]));
 }
 
-// The fold, one record per item. A fold built from another field set is reset, then rebuilt by sync.
+// Built from other field set: reset, sync rebuilds it.
 export function replica(db: IDBDatabase): Replica<Log, Log> {
     const reset = () =>
         transact(db, FOLD, "readwrite", (t) => {
@@ -132,9 +130,8 @@ export const outbox = {
         }),
 };
 
-// The unlocked keys, kept while "Stay unlocked" is on so a reload skips the passkey. A CryptoKey is stored as
-// an object, so the DEK and KEK stay non-extractable. One record per browser; Lock deletes it. Storage can
-// be unavailable; then the device just asks for a passkey.
+// CryptoKey is stored as object, so DEK and KEK stay non-extractable. Lock deletes them.
+// No storage: device asks for passkey.
 function device(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
         const req = indexedDB.open("eider", 1);

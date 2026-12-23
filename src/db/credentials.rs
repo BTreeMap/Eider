@@ -14,7 +14,7 @@ pub struct NewCredential<'a> {
     pub enroll: Enroll,
 }
 
-// Only this module builds an Active, from the row, so its owner is the row's owner.
+// Built only here, from row: its owner is row's owner.
 pub struct Active {
     user_id: Uuid,
     passkey: Passkey,
@@ -44,8 +44,7 @@ pub struct Listed {
     pub revoked_ms: Option<i64>,
 }
 
-// An added passkey needs an active one already there; a purge locks the table, so a racing add waits,
-// then finds none and inserts nothing (users::purge).
+// Needs active passkey. Purge locks table: racing add waits, then finds none.
 pub async fn insert(pool: &PgPool, c: NewCredential<'_>) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
         "INSERT INTO credentials (id, user_id, passkey, wrapped_dek, label)
@@ -82,7 +81,7 @@ pub async fn active(
     }))
 }
 
-// A user exists while it has an active passkey; revoke keeps at least one.
+// Revoke always leaves one, so none = no such user.
 pub async fn has_active(pool: &PgPool, user: UserId) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM credentials WHERE user_id = $1 AND revoked_at IS NULL)",
@@ -114,7 +113,7 @@ pub async fn list(pool: &PgPool, user: UserId) -> Result<Vec<Listed>, sqlx::Erro
     .await
 }
 
-// Only an active passkey is renamed; the row lock this takes leaves the revoke CTE's active set unchanged.
+// Row lock leaves active set of concurrent revoke as it is.
 pub async fn rename(
     pool: &PgPool,
     user: UserId,
@@ -138,8 +137,8 @@ pub enum Revoked {
     LastActive,
 }
 
-// Locking the user's active rows serialises concurrent revokes; without it two can each see the other
-// still active and both succeed. NO KEY UPDATE is the lock the UPDATE itself takes.
+// Without lock two revokes each see other passkey active, and both succeed.
+// NO KEY UPDATE = lock that UPDATE takes itself.
 pub async fn revoke(pool: &PgPool, user: UserId, id: &[u8]) -> Result<Revoked, sqlx::Error> {
     let (found, done): (bool, bool) = sqlx::query_as(
         "WITH active AS (
@@ -166,8 +165,7 @@ pub async fn revoke(pool: &PgPool, user: UserId, id: &[u8]) -> Result<Revoked, s
 mod tests {
     use webauthn_rs::prelude::Passkey;
 
-    // Stored rows as webauthn-rs writes them today (ES256 is what synced passkeys use).
-    // A dependency bump that cannot read them would lock every user out.
+    // As webauthn-rs writes them (ES256: synced passkeys). Version that cannot read these locks everyone out.
     const STORED: [(&str, &str); 2] = [
         ("RS256", include_str!("fixtures/passkey-rs256.json")),
         ("ES256", include_str!("fixtures/passkey-es256.json")),

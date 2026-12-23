@@ -12,7 +12,7 @@ use eider::ddg::Ddg;
 use eider::keys::Keys;
 use eider::{api, db};
 
-// musl's malloc takes one lock shared by every thread.
+// musl malloc: one lock for all threads.
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -86,7 +86,7 @@ async fn users(command: Users) -> Result<()> {
                 "USER", "CREATED", "ITEMS", "SIZE"
             );
             for u in rows {
-                // Passkey names are user input: no control characters reach the terminal.
+                // Users choose names: control characters must not reach terminal.
                 let names: Vec<String> = u
                     .names
                     .iter()

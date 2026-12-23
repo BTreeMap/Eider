@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Runs the proofs: verify/run.sh [sync] [revoke] [proverif] [kani], all four by default.
-# Each model also runs in a broken variant that must fail, so a model that proves
-# nothing by accident is caught. CI runs each part as its own job.
-#   PROVERIF   proverif binary (default: proverif on PATH)
-#   TLA2TOOLS  tla2tools.jar (default: verify/tla2tools.jar)
+# verify/run.sh [sync] [revoke] [proverif] [kani], all by default. Each model has broken variants that must fail.
+# PROVERIF   binary (default: on PATH)
+# TLA2TOOLS  tla2tools.jar (default: verify/tla2tools.jar)
 set -euo pipefail
 cd "$(dirname "$0")"
 PROVERIF=${PROVERIF:-proverif}

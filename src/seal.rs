@@ -44,7 +44,7 @@ impl SealKey {
         }
     }
 
-    // Envelope: "<kid>.<b64url(enc ‖ ct)>"; aad binds the request path.
+    // "<kid>.<b64url(enc ‖ ct)>". aad = request path.
     pub fn open(&self, envelope: &str, path: &str) -> Result<Opened, SealError> {
         let (kid, body) = envelope.split_once('.').ok_or(SealError::Malformed)?;
         if kid != self.kid {
@@ -147,7 +147,7 @@ mod tests {
         assert_eq!(new.open(&env, "/p").err(), Some(SealError::UnknownKid));
     }
 
-    // Produced by frontend/src/lib/seal.ts with HPKE DeriveKeyPair([7; 32]).
+    // From frontend/src/lib/seal.ts, HPKE DeriveKeyPair([7; 32]).
     #[test]
     fn opens_browser_envelope() {
         let key = SealKey::derive(&[7; 32]);

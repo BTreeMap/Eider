@@ -8,7 +8,7 @@ import type { Vault } from "../vault.ts";
 import { addressOf } from "./names.ts";
 import { useAction } from "./useAction.ts";
 
-// What can be done with a Duck account, in its row and on its page.
+// For row and page alike.
 export function useAccount(vault: Vault, a: Account) {
     const { error, run } = useAction();
     const [question, confirm] = useConfirm();

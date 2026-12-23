@@ -13,7 +13,7 @@ pub async fn connect(url: &str, max_connections: u32) -> Result<PgPool, sqlx::Er
         .acquire_timeout(Duration::from_secs(10))
         .connect(url)
         .await?;
-    // Applied migrations are recorded with checksums; an edited one fails here.
+    // Edited migration fails here: checksums differ.
     sqlx::migrate!().run(&pool).await?;
     Ok(pool)
 }

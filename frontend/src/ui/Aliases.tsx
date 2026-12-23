@@ -33,7 +33,7 @@ export function Aliases({ vault, snap, view, go, amend }: { vault: Vault; snap: 
             </section>
         );
     }
-    // A search finds archived aliases too. Without one, they stay behind their own row.
+    // Search finds archived ones too.
     const searching = query.trim() !== "";
     const rows = searching ? [...live, ...tucked] : live;
     return (

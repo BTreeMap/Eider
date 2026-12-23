@@ -1,11 +1,11 @@
 declare const brand: unique symbol;
-// A Duck account's username, without @duck.com. Identifies an account.
+// Without @duck.com.
 export type Username = string & { readonly [brand]: "Username" };
-// A full alias address ending in @duck.com. Identifies an alias.
+// With @duck.com.
 export type Address = string & { readonly [brand]: "Address" };
 
 const LOCAL = /^[a-z0-9-]{1,64}$/;
-// A Duck username may hold "_", the rule in DuckDuckGo's browser extension; a generated alias holds "-".
+// `_`: rule of DuckDuckGo's extension. Generated alias holds `-`.
 const USERNAME = /^[a-z0-9_]{1,64}$/;
 
 const localPart = (raw: string) => raw.trim().toLowerCase().replace(/@duck\.com$/, "");
@@ -20,12 +20,11 @@ export function address(raw: string): Address | null {
     return LOCAL.test(s) ? (`${s}@duck.com` as Address) : null;
 }
 
-// What the UI shows: an item's fields after every row so far.
 export interface Account {
     username: Username;
     token: string;
     email: string;
-    label: string; // shown as Notes: the user's own reminder, e.g. which device uses this account; only on its card
+    label: string; // shown as Notes, on account page only
     archived: boolean;
 }
 
@@ -42,40 +41,37 @@ export interface Alias {
 type AccountFields = Omit<Account, "username">;
 type AliasFields = Omit<Alias, "address">;
 
-// The longest value the UI saves in each free-text field, in UTF-16 code units, as maxLength counts them. Site and
-// an account's notes are both a label.
+// UTF-16 units, as maxLength counts. `label` = Site, and account's notes.
 export const MAX = { label: 256, notes: 4096 } as const;
 
-// One row: an item named by its identity, and only the fields this save changes. Also the wire format.
+// Wire format too. Only fields that save changes.
 export type Patch = { account: Username; set: Partial<AccountFields> } | { alias: Address; set: Partial<AliasFields> };
 
-// active is DuckDuckGo's last answer: null when the alias is not on this account.
+// `active` = DuckDuckGo's last answer. Null: not on this account.
 export const statusText = (active: boolean | null) => (active === null ? "Not on account" : active ? "Active" : "Inactive");
 
-// Server order; the newest row for a field is its current value.
+// Server order. Newest row of field wins.
 export interface Row {
     ciphertext: string;
 }
 
-// The first 16 base64url characters of a row are its random 96-bit IV, unique to one save.
+// First 16 characters = random 96-bit IV, unique per save.
 export const iv = (row: Row) => row.ciphertext.slice(0, 16);
 
-// An item's fields after every row so far, the IVs of those rows, and the server position of its first row.
-// A change replaces the entry, so an unchanged item keeps its entry object; only ivs, one set per item, grows in
-// place. Pending saves have no position; they only ever reach the overlay.
+// Change replaces entry, so unchanged item keeps its object. Only `ivs` grows in place.
+// Pending save has no position.
 export interface Entry<F> {
     fields: Partial<F>;
     ivs: Set<string>;
     first?: number;
 }
 
-// A server row's IV, and its position in server order.
 export interface Origin {
     iv: string;
     at: number;
 }
 
-// Every item, complete or not. Maps iterate in the order items joined: by the position of their first row.
+// Complete or not, in join order.
 export interface Log {
     accounts: Map<Username, Entry<AccountFields>>;
     aliases: Map<Address, Entry<AliasFields>>;
@@ -83,10 +79,8 @@ export interface Log {
 
 export const emptyLog = (): Log => ({ accounts: new Map(), aliases: new Map() });
 
-// Each field takes its latest value, except an alias's account and creation time, which keep their first.
-// A row whose IV the item already holds is the same save posted again (two tabs, a retry, a replay) and
-// changes nothing. Pending saves have no origin, and apply over `under` without changing it. Returns whether
-// the item changed. O(1) per row.
+// Newest value wins, but alias keeps first account and creation time. Known IV = same save again: changes nothing.
+// Pending save has no origin and leaves `under` as it is. Returns whether anything changed.
 export function apply(log: Log, p: Patch, from?: Origin, under?: Log): boolean {
     if ("account" in p) return put(log.accounts, p.account, p.set, from, under?.accounts);
     const prev = (log.aliases.get(p.alias) ?? under?.aliases.get(p.alias))?.fields;
@@ -96,7 +90,7 @@ export function apply(log: Log, p: Patch, from?: Origin, under?: Log): boolean {
     return put(log.aliases, p.alias, set, from, under?.aliases);
 }
 
-// Map.set keeps an existing key's place, so an edit never moves an item.
+// Map keeps place of existing key: edit never moves item.
 function put<K, F>(items: Map<K, Entry<F>>, id: K, set: Partial<F>, from?: Origin, under?: Map<K, Entry<F>>): boolean {
     const prev = items.get(id) ?? under?.get(id);
     if (from && prev?.ivs.has(from.iv)) return false;
@@ -106,7 +100,7 @@ function put<K, F>(items: Map<K, Entry<F>>, id: K, set: Partial<F>, from?: Origi
     return true;
 }
 
-// Applies rows in server order, the first at position `at`; returns the entries they changed.
+// `at` = position of first row. Returns changed entries.
 export function fold(log: Log, rows: readonly (readonly [string, Patch | null])[], at: number): Log {
     const changed = emptyLog();
     for (const [i, [iv, p]] of rows.entries()) {
@@ -117,14 +111,14 @@ export function fold(log: Log, rows: readonly (readonly [string, Patch | null])[
     return changed;
 }
 
-// In display order. counts holds each account's number of aliases.
+// In display order. `counts` = aliases per account.
 export interface State {
     accounts: Map<Username, Account>; // as they joined
     aliases: Alias[]; // newest first
     counts: Map<Username, number>;
 }
 
-// An item appears once it is complete: an account needs a token, an alias its account and creation time.
+// Shows once complete: account has token, alias has account and creation time.
 const account = (username: Username, f: Partial<AccountFields>): Account | null =>
     f.token === undefined ? null : { username, token: f.token, email: f.email ?? "", label: f.label ?? "", archived: f.archived ?? false };
 
@@ -135,10 +129,8 @@ const alias = (address: Address, f: Partial<AliasFields>): Alias | null =>
 
 const bump = <K,>(counts: Map<K, number>, key: K) => counts.set(key, (counts.get(key) ?? 0) + 1);
 
-// One kind's complete items, in the order of their first server row, kept in step with the fold. An item an
-// honest client saves is complete in its first row, so a new item joins at the end and a changed one is replaced
-// where it stands, O(1) each. An item that completes after later ones joined rebuilds the shelf, O(items). Each
-// display object is made once per entry, so an unchanged item keeps its object, rebuilds included.
+// Complete items in join order, in step with fold. New one joins at end, changed one is replaced in place: O(1).
+// One that completes late rebuilds shelf.
 class Shelf<K, F, V> {
     readonly items: V[] = [];
     readonly counts = new Map<Username, number>();
@@ -203,8 +195,7 @@ class Shelf<K, F, V> {
     }
 }
 
-// The fold of the server's rows and the lists the screens show, kept in step: folding k rows costs O(k), and an
-// unchanged item keeps its display object, so the screens redraw only what changed.
+// k rows cost O(k). Unchanged item keeps display object, so screens redraw only what changed.
 export class Folded {
     private log = emptyLog();
     private accounts = new Shelf(this.log.accounts, account);
@@ -220,7 +211,7 @@ export class Folded {
         this.aliases = new Shelf(log.aliases, alias, (a) => a.account);
     }
 
-    // Returns the entries the rows changed.
+    // Returns changed entries.
     fold(rows: readonly (readonly [string, Patch | null])[], at: number): Log {
         const changed = fold(this.log, rows, at);
         this.accounts.update(changed.accounts.keys());
@@ -228,13 +219,12 @@ export class Folded {
         return changed;
     }
 
-    // Local saves not yet seen through sync come after every server row, so they win until sync returns them. An
-    // item new to the server shows after every server item (a new alias on top); a pending save that completes an
-    // item the server holds shows it at its first row. O(pending) work plus one copy of the alias list.
+    // Pending saves win until sync brings them back. New item shows on top, one that server holds at its first row.
+    // O(pending) plus one copy of alias list.
     view(pending: Iterable<Patch | null> = []): State {
         const top = emptyLog();
         for (const p of pending) if (p) apply(top, p, undefined, this.log);
-        // Accounts are few: list them in join order, with the shelf's objects where nothing is pending.
+        // Few, so rebuilt. Objects stay where nothing is pending.
         const accounts = new Map<Username, Account>();
         const show = (username: Username, e: Entry<AccountFields> | undefined) => {
             const a = e ? account(username, e.fields) : this.accounts.get(username);
@@ -281,10 +271,10 @@ export class Folded {
     }
 }
 
-// The view of a log and pending saves, built from scratch.
+// From scratch.
 export const view = (log: Log, pending: Iterable<Patch | null> = []): State => new Folded(log).view(pending);
 
-// Signing in sends fresh credentials only, so a known account keeps everything else.
+// Fresh credentials only: known account keeps its rest.
 export function signIn(fresh: Pick<Account, "username" | "token" | "email">): Patch {
     const set: Partial<AccountFields> = { token: fresh.token };
     if (fresh.email) set.email = fresh.email;
@@ -295,7 +285,7 @@ const str = (v: unknown) => typeof v === "string";
 const bool = (v: unknown) => typeof v === "boolean";
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-// Known fields and their checks. Fields are only ever added, never retyped, so unknown ones are ignored.
+// Add, never retype. Unknown fields are ignored.
 const FIELDS: { account: Record<keyof AccountFields, (v: unknown) => boolean>; alias: Record<keyof AliasFields, (v: unknown) => boolean> } = {
     account: { token: str, email: str, label: str, archived: bool },
     alias: {
@@ -308,12 +298,12 @@ const FIELDS: { account: Record<keyof AccountFields, (v: unknown) => boolean>; a
     },
 };
 
-// Names every known field. A fold keeps only these, so a client that knows a different set rebuilds it.
+// Fold keeps only these: client that knows others rebuilds it.
 export const SCHEMA = Object.entries(FIELDS)
     .map(([kind, fields]) => `${kind}:${Object.keys(fields).join(",")}`)
     .join(";");
 
-// Accepts a row only if it names one well-formed item and every known field is well typed; otherwise skips it whole.
+// Whole row or nothing.
 export function parsePatch(json: string): Patch | null {
     let v: unknown;
     try {
@@ -337,7 +327,7 @@ export function parsePatch(json: string): Patch | null {
     return kind === "account" ? { account: id as Username, set } : { alias: id as Address, set };
 }
 
-// What search looks in, lowercased once per alias object. The query is one line, so no match spans two fields.
+// Lowercased once per alias object. Query is one line, so no match spans two fields.
 const haystacks = new WeakMap<Alias, string>();
 const haystack = (a: Alias) => {
     let h = haystacks.get(a);
@@ -345,8 +335,7 @@ const haystack = (a: Alias) => {
     return h;
 };
 
-// Substring search over address, account, site and notes, ignoring case. Every hit of a query is a hit of each
-// query it contains, so while the user types on, a query holding the last one searches only the last hits.
+// Query that holds last one searches last hits only: its hits are among them.
 export function searcher(): (aliases: readonly Alias[], query: string) => readonly Alias[] {
     let last: { aliases: readonly Alias[]; q: string; hits: readonly Alias[] } | null = null;
     return (aliases, query) => {

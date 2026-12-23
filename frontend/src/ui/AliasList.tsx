@@ -13,8 +13,7 @@ import type { Go } from "./view.ts";
 
 export const STEP = 100;
 
-// Rows keep their place by address across searches, and one redraws only when its alias or account changed.
-// Children come after the last alias, as rows of their own.
+// Keyed by address: rows keep place across searches, one redraws only when its alias or account changed.
 export function AliasList({ vault, snap, aliases, go, shown = STEP, onMore, children }: { vault: Vault; snap: Snapshot; aliases: readonly Alias[]; go: Go; shown?: number; onMore?: () => void; children?: ReactNode }) {
     return (
         <>

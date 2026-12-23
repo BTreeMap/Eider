@@ -16,7 +16,7 @@ const change = (token: string, first = 0): Log => {
     return log;
 };
 
-// Each row as its own account, so the generic sync schedules run over the real stores.
+// Each row = own account, so generic sync schedules run on real stores.
 function asRows(r: Replica<Log, Log>): Replica<Row[], Row[]> {
     const log = (rows: readonly Row[]) => {
         const l = emptyLog();
@@ -112,7 +112,7 @@ test("the browser keeps one vault: tidy deletes every other Eider database", asy
         });
     (await idb.open(me)).close();
     (await idb.open(other)).close();
-    await idb.kept.clear(); // creates "eider", the keys database
+    await idb.kept.clear(); // makes "eider", keys database
     await make(`eider-vault-${me}`); // an older layout
     await make("unrelated");
     await idb.tidy(me);

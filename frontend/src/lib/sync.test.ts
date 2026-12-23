@@ -1,4 +1,4 @@
-// Scenarios from verify/tla/Sync.tla, run against the real Mirror.
+// Scenarios of verify/tla/Sync.tla on real Mirror.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blind, MemReplica, randomSchedules, Server, Tab, seqs } from "./fake.ts";
@@ -44,7 +44,7 @@ test("a restore that loses rows this device has resets once and loses nothing th
 });
 
 test("a crash at any step loses nothing and duplicates nothing", async () => {
-    // Four pages of one row: each has a fetch, a fold and a commit, and the crash hits one of those twelve steps.
+    // Four pages, each fetch, fold, commit: crash hits every step once.
     for (let step = 1; step <= 12; step++) {
         const server = new Server(1);
         const replica = new MemReplica();

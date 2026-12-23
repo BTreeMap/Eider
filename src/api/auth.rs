@@ -33,7 +33,7 @@ pub struct RegisterOptions {
     ceremony: String,
 }
 
-// An invite creates a new user; otherwise a fresh session adds a passkey to its own user.
+// Invite makes new user, fresh session adds passkey to its own.
 pub async fn register_start(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
@@ -126,7 +126,7 @@ pub async fn login_start(State(app): State<Arc<App>>) -> Result<Json<LoginOption
 pub struct LoginFinish {
     ceremony: String,
     credential: PublicKeyCredential,
-    // Set when re-checking a signed-in user: another account's passkey is refused, keeping the session.
+    // Reauth: other account's passkey is refused, session stays.
     user_id: Option<Uuid>,
 }
 
@@ -193,7 +193,7 @@ pub struct Rename {
     label: String,
 }
 
-// A label changes nothing about access, so an ordinary session suffices.
+// Label gives no access: ordinary session will do.
 pub async fn rename(
     State(app): State<Arc<App>>,
     Session(user): Session,
@@ -222,7 +222,7 @@ fn label(raw: &str) -> Result<&str, ApiError> {
     Ok(label)
 }
 
-// The only place a session cookie is set, and it needs a verified assertion.
+// Only place that sets session cookie, and it needs verified assertion.
 fn signed_in(app: &App, asserted: &Asserted) -> AppendHeaders<[(HeaderName, String); 1]> {
     let token = auth::issue_session(&app.keys.session, asserted);
     AppendHeaders([(SET_COOKIE, session_cookie(Some(&token), app.secure_cookie))])

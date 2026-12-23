@@ -14,8 +14,7 @@ export function Locked({ onUnlock, auto, children }: { onUnlock: (keys: Keys) =>
     const { busy, error, run } = useAction();
     const started = useRef(false);
 
-    // In a browser that has unlocked before, the passkey prompt opens with the page.
-    // A dismissed prompt, or a browser that wants a tap first, just leaves the button.
+    // Dismissed prompt, or browser that wants tap first: button stays, no error.
     useEffect(() => {
         if (!auto || started.current) return;
         const open = () => {

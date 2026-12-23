@@ -6,7 +6,7 @@ import { assertion, attestation, prfOutput } from "./credential.ts";
 const bytes = (fill: number, n = 32) => new Uint8Array(n).fill(fill);
 const secret = bytes(0xab);
 
-// A credential whose extension results carry a PRF output, as browsers return them.
+// With PRF output, as browsers return it.
 function credential(response: object, first: BufferSource = secret) {
     return {
         id: "cred",

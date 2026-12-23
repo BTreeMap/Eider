@@ -31,7 +31,7 @@ function Loaded({ vault, snap, alias: a, writeFirst }: { vault: Vault; snap: Sna
     const siteNote = useId();
     const strict = isOn("sites");
 
-    // Only an edit made here is checked. A site synced from elsewhere shows as it is.
+    // Only edits made here are checked, synced value shows as it is.
     const saveSite = (field: HTMLInputElement) => {
         if (field.value === a.label) return setBadSite(false);
         const next = strict ? webAddress(field.value) : field.value.trim();

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regenerates public/ icons from icon/mark.svg. Needs rsvg-convert and ImageMagick.
+# Needs rsvg-convert, ImageMagick.
 set -eu
 cd "$(dirname "$0")/.."
 mark=$(cat icon/mark.svg)

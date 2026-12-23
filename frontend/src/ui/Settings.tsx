@@ -31,7 +31,7 @@ export function Settings({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     );
 }
 
-const MAX_LABEL = 64; // MAX_LABEL_LEN in src/api/auth.rs
+const MAX_LABEL = 64; // `MAX_LABEL_LEN` in src/api/auth.rs
 
 const iconOf = (label: string) => (/ios|iphone|ipad|android|phone/i.test(label) ? Smartphone : /mac|windows|linux|laptop|desktop/i.test(label) ? Laptop : KeyRound);
 
@@ -126,7 +126,7 @@ const SWITCHES: readonly { name: Switch; icon: LucideIcon; label: string; hint: 
     { name: "archive", icon: Archive, label: "Ask before archiving", hint: "Eider says what archiving changes and waits for your answer." },
 ];
 
-// Choices for this browser alone. Another one keeps its own.
+// This browser only.
 function Browser({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     const [on, setAll] = useState(() => Object.fromEntries(SWITCHES.map(({ name }) => [name, isOn(name)])) as Record<Switch, boolean>);
     const pinKey = `pin.${vault.keys.userId}`;
@@ -185,7 +185,7 @@ function download(name: string, text: string) {
     a.href = url;
     a.download = name;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000); // Safari reads the URL after click returns
+    setTimeout(() => URL.revokeObjectURL(url), 1000); // Safari reads URL after click returned
 }
 
 function localDate() {

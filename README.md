@@ -39,13 +39,17 @@ Open `http://localhost:8080`, choose New vault and paste the invite. Then sign i
 
 Eider lists the aliases that you make in it. It cannot fetch the ones you made elsewhere.
 
-## Before you rely on it
+## On your own domain
 
-Passkeys need HTTPS and belong to one domain. Put a reverse proxy or a tunnel in front of port 8080, add the address to `.env`, and run `docker compose up -d` again.
+Put a reverse proxy or a tunnel with HTTPS in front of port 8080. Then complete `.env` and run `docker compose up -d` again.
 
 ```bash
-EIDER_RP_ID=eider.example.com
+# From the first start.
+EIDER_SERVER_SECRET=<64 hex digits>
+
+# Public address, and the domain that passkeys are bound to.
 EIDER_ORIGIN=https://eider.example.com
+EIDER_RP_ID=eider.example.com
 ```
 
 - Choose `EIDER_RP_ID` once. If you change it, every vault stays locked for good. A vault you made on `localhost` does not come along.

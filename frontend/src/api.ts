@@ -12,7 +12,7 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-    // A failed fetch (offline, blocked, or an expired proxy sign-in) has no response; each browser words it differently.
+    // Offline, blocked or proxy sign-in expired: browsers word it differently.
     const res = await fetch(`/api/v1${path}`, {
         method,
         headers: body === undefined ? undefined : { "Content-Type": "application/json" },

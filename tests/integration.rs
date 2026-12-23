@@ -31,9 +31,8 @@ const SECRET: &[u8] = b"integration-secret-0123456789abcdef";
 
 static SCHEMA: Once = Once::new();
 
-// A whole-table lock (purge, TRUNCATE) waits for every open transaction on the table, and later writes
-// queue behind it. A test that keeps a transaction open while it runs other statements would then wait
-// on itself; it holds this, as do the tests that lock whole tables.
+// Whole-table lock waits for open transactions, later writes queue behind it.
+// Test that keeps transaction open, or locks table, holds this: else waits on itself.
 static TABLES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn database_url() -> String {
@@ -90,7 +89,7 @@ impl Harness {
         (id, self.cookie(id, now_ms()))
     }
 
-    // A user with one passkey: sessions count only while the user has one.
+    // Session counts only while user has passkey.
     async fn member(&self) -> (Uuid, String) {
         let (id, cookie) = self.user();
         add_credential(self, id, Uuid::new_v4().as_bytes()).await;
@@ -211,7 +210,7 @@ async fn items_append_in_order() {
     assert_eq!(page["more"], json!(false));
 }
 
-// Rows straight into the table, for volume; the app appends through items::append only.
+// Straight into table, for volume. App goes through items::append.
 async fn seed(h: &Harness, user: Uuid, n: i32, bytes: i32) {
     sqlx::query(
         "INSERT INTO items (user_id, ciphertext)
@@ -225,8 +224,7 @@ async fn seed(h: &Harness, user: Uuid, n: i32, bytes: i32) {
     .unwrap();
 }
 
-// Pages through from `cursor` until a page says no more; returns each page's row count and the
-// last cursor.
+// (rows of each page, last cursor)
 async fn pages(h: &Harness, cookie: &str, mut cursor: Option<String>) -> (Vec<usize>, String) {
     let mut sizes = Vec::new();
     loop {
@@ -298,8 +296,7 @@ async fn items_page_stops_at_a_mebibyte() {
     );
 }
 
-// A restore from an older backup loses the rows a device already has; the page refuses its cursor,
-// and the device downloads the vault again. A cursor of another user's row is refused the same way.
+// After restore device is ahead of server: it must load vault again. Foreign cursor is refused alike.
 #[tokio::test]
 async fn items_refuse_a_cursor_whose_row_is_gone() {
     let h = Harness::new().await;
@@ -334,7 +331,6 @@ async fn items_refuse_a_cursor_whose_row_is_gone() {
     assert_eq!(pages(&h, &cookie, None).await.0, [2]);
 }
 
-// Waits until `user`'s append lock has a waiter.
 async fn lock_waited(db: &PgPool, user: Uuid) {
     for _ in 0..500 {
         let waiting: bool = sqlx::query_scalar(
@@ -366,9 +362,7 @@ async fn seqs_after(db: &PgPool, user: Uuid, after: i64) -> Vec<i64> {
     }
 }
 
-// seq is drawn at insert and a row shows at commit. A plain insert can therefore show after a later
-// seq, behind a cursor that already passed it. append draws its seq only once the earlier append has
-// committed, so that cannot happen.
+// Plain insert draws seq early and can show after later one, behind cursor that passed it.
 #[tokio::test]
 async fn appends_show_in_seq_order() {
     let _tables = TABLES.lock().await;
@@ -430,8 +424,7 @@ async fn catch_up(db: &PgPool, user: Uuid, seen: &mut Vec<i64>, cursor: &mut i64
     }
 }
 
-// Writers append to one user, some holding their transaction open, while a reader pages with a small
-// limit. The reader must end with every row exactly once, in seq order.
+// Some writers hold transaction open. Reader must end with every row once, in seq order.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_appends_leave_no_gaps() {
     use eider::db::items::append;
@@ -897,7 +890,7 @@ async fn failed_elevation_keeps_the_session() {
     let (_, login) = h
         .call("POST", "/api/v1/login/start", None, Some(json!({})))
         .await;
-    // Unverified until the signature check; the user handle names someone else.
+    // Not verified yet: user handle names someone else.
     let other_account = json!({
         "id": "AA", "rawId": "AA", "type": "public-key", "extensions": {},
         "response": {
@@ -1005,7 +998,7 @@ async fn deleting_a_user_removes_its_rows_and_sessions() {
         let (s, _) = h.call("POST", "/api/v1/items", Some(c), item).await;
         assert_eq!(s, StatusCode::NO_CONTENT);
     }
-    // The purge setting opens deletes for the named user only; updates stay forbidden.
+    // Deletes only for named user, updates never.
     for (sql, user) in [
         ("DELETE FROM items WHERE user_id = $1", kept),
         ("DELETE FROM credentials WHERE user_id = $1", kept),
@@ -1048,7 +1041,7 @@ async fn deleting_a_user_removes_its_rows_and_sessions() {
         (StatusCode::OK, 1)
     );
 
-    // A passkey added by a registration started before the delete is refused; a new user is not.
+    // Registration that began before delete adds nothing. New user may join.
     use eider::auth::Enroll;
     use eider::db::credentials::{NewCredential, insert};
     let passkey =

@@ -46,7 +46,7 @@ test("an item appears only once it is complete, with defaults for the rest", () 
 test("lists follow server order: accounts as they joined, aliases newest first, a pending one on top", () => {
     const [zed, older, newer, pending] = [username("zed")!, address("older")!, address("newer")!, address("pending")!];
     const log = emptyLog();
-    // Creation times disagree with server order on purpose: device clocks do not decide the order.
+    // Creation times disagree on purpose: device clocks decide nothing.
     fold(log, [["1", { account: zed, set: { token: "t" } }], ["2", { account: alice, set: { token: "t" } }], ["3", { alias: older, set: { account: alice, created: 9 } }], ["4", { alias: newer, set: { account: alice, created: 5 } }], ["5", { alias: older, set: { label: "edited" } }]], 0);
     const s = view(log, [{ alias: pending, set: { account: alice, created: 1 } }]);
     assert.deepEqual([...s.accounts.keys()], [zed, alice]);
@@ -94,7 +94,7 @@ test("a longer query searches the last hits and finds what a full search finds",
     let list = aliases();
     for (const q of ["g", "gi", "git", "github", "hub", "githubm", "", "m", "ma", "mai", "mail"]) {
         if (q === "") {
-            // A new list: the last hits no longer apply.
+            // New list: last hits do not count.
             log = structuredClone(log);
             apply(log, { alias: address("new")!, set: { account: alice, created: 99, label: "github.com" } });
             list = aliases();
@@ -135,7 +135,7 @@ test("a row's IV is the one it was sealed with", async () => {
     assert.equal(iv({ ciphertext: encode(sealed) }), encode(sealed.subarray(0, 12)));
 });
 
-// The display lists built the plain way: copy the log, apply pending saves, list complete items in join order.
+// Plain way: copy log, apply pending, list complete items in join order.
 function reference(log: Log, pending: (Patch | null)[]): State {
     const all = { accounts: new Map(log.accounts), aliases: new Map(log.aliases) };
     for (const p of pending) if (p) apply(all, p);
@@ -157,7 +157,7 @@ test("folding page by page keeps the lists equal to building them afresh", () =>
         const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
         const ids: Address[] = ["a", "b", "c", "d", "e", "f"].map((x) => address(x)!);
         const users: Username[] = ["u", "v", "w"].map((x) => username(x)!);
-        // Mostly what honest clients send, plus rows that complete an item late, repeats and rows that do not parse.
+        // As honest clients send, plus late, repeated and broken rows.
         const patch = (): Patch | null => {
             const r = rand();
             if (r < 0.05) return null;
@@ -179,7 +179,7 @@ test("folding page by page keeps the lists equal to building them afresh", () =>
             const now = folded.view(pending);
             assert.deepEqual(now, reference(log, pending), `seed ${seed} page ${page}`);
             if (before && pending.length === 0) {
-                // An alias whose entry did not change keeps its object, so its row does not redraw.
+                // Unchanged alias keeps its object: row does not redraw.
                 const old: Map<Address, Alias> = new Map(before.aliases.map((a): [Address, Alias] => [a.address, a]));
                 for (const a of now.aliases) if (!changed.aliases.has(a.address) && old.has(a.address)) assert.equal(a, old.get(a.address), `seed ${seed}`);
             }
@@ -189,8 +189,7 @@ test("folding page by page keeps the lists equal to building them afresh", () =>
 });
 
 test("the largest row the UI can save fits the server's 32 KiB cap", async () => {
-    // Every free-text field at its cap, every character one JSON escapes to six bytes (lowercasing a site grows
-    // it less), and every field set at once, which no single save does.
+    // Every field at cap, every character six bytes in JSON, all at once.
     const worst = (n: number) => "\u0001".repeat(n);
     const local = "a".repeat(64);
     const patch: Patch = {
@@ -198,7 +197,7 @@ test("the largest row the UI can save fits the server's 32 KiB cap", async () =>
         set: { account: username(local)!, created: Number.MAX_SAFE_INTEGER, label: worst(MAX.label), notes: worst(MAX.notes), active: false, archived: false },
     };
     const sealed = await sealItem(await newDek(), "00000000-0000-4000-8000-000000000000", JSON.stringify(patch));
-    assert.ok(sealed.length <= 32 * 1024, `${sealed.length} bytes`); // MAX_CIPHERTEXT_LEN in src/api/vault.rs
+    assert.ok(sealed.length <= 32 * 1024, `${sealed.length} bytes`); // `MAX_CIPHERTEXT_LEN` in src/api/vault.rs
     assert.ok(sealed.length > 24 * 1024, "the cap leaves room, not a wide margin");
 });
 

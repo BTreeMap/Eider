@@ -1,8 +1,5 @@
-// With "Limit sites to web addresses" on, a site is what the URL Standard accepts as the host of
-// https://<site>/. A pasted link keeps only its host. The value stays as typed (lowercased), never
-// the parser's rewrite: bücher.de stays bücher.de. Returns "" for empty, null for a refused host.
-// Chrome's parser percent-encodes a space (my%20bank) where the standard refuses it, so the standard's
-// forbidden domain code points are checked here and every browser agrees.
+// Site = host of https://<site>/ by URL Standard. Pasted link keeps host. Stays as typed, lowercased: bücher.de, no punycode.
+// "" for empty, null if refused. Chrome escapes space instead of refusing it: forbidden characters are checked here.
 const forbidden = (host: string) => [...host].some((c) => c <= " " || c === "\u007f" || "#%/:<>?@[\\]^|".includes(c));
 
 export const NOT_WEB_ADDRESS = "Enter a web address, like github.com.";

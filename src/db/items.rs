@@ -3,8 +3,7 @@ use sqlx::{FromRow, PgExecutor, PgPool};
 
 use crate::auth::UserId;
 
-// Opaque to the server: the client finds each item's identity inside the ciphertext. seq orders
-// rows and stays server-side.
+// Item's identity is inside ciphertext. seq never leaves server.
 #[derive(Serialize)]
 pub struct Item {
     #[serde(skip)]
@@ -13,13 +12,10 @@ pub struct Item {
     pub ciphertext: Vec<u8>,
 }
 
-// Appends only while the user has an active passkey, so a deleted user's live session adds nothing.
-// An append racing a purge waits on its table lock, then finds no passkey (users::purge).
+// Needs active passkey. Append racing purge waits for its lock, then finds none.
 //
-// A user's rows become visible in seq order. The seq is drawn under a per-user lock held until commit,
-// and PostgreSQL releases the lock only after the commit is visible, so a page that sees a row sees
-// every earlier row of its user. This needs the identity sequence's CACHE 1, its default, and every
-// insert into items to go through here.
+// User's rows show in seq order: seq is drawn under per-user lock, held to commit. So page that sees a row
+// sees all before it. Needs CACHE 1 on sequence, and every insert going through here.
 pub async fn append<'e>(
     db: impl PgExecutor<'e>,
     user: UserId,
@@ -38,11 +34,10 @@ pub async fn append<'e>(
 }
 
 pub enum Page {
-    // The rows after the cursor in seq order, and whether more follow.
+    // In seq order.
     Rows { items: Vec<Item>, more: bool },
-    // The cursor's row is gone, so the database was restored from an older backup.
+    // Cursor's row is gone: database came back from older backup.
     Unknown,
-    // The user has no active passkey.
     Inactive,
 }
 
@@ -54,10 +49,8 @@ struct PageRow {
     ciphertext: Option<Vec<u8>>,
 }
 
-// One statement: the passkey check, the cursor check and the page share one snapshot. Rows commit in
-// seq order (append), so rows before a cursor that exists are all there, and limit + 1 rows say
-// whether more follow. A page stops at `limit` rows or once `bytes` of ciphertext came before the
-// next row; the first row always fits. A cut row's ciphertext is never read.
+// One statement = one snapshot for passkey, cursor and rows. `limit + 1` rows say whether more follow.
+// First row always fits. Cut row's ciphertext is never read.
 pub async fn page(
     pool: &PgPool,
     user: UserId,

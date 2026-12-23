@@ -1,7 +1,7 @@
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-// For the admin commands. A user exists while it has a passkey; names are the active passkeys' names.
+// For admin commands. Name = names of active passkeys.
 #[derive(FromRow)]
 pub struct Summary {
     pub id: Uuid,
@@ -33,9 +33,7 @@ pub struct Purged {
     pub items: u64,
 }
 
-// SHARE blocks writes (not reads) to both tables until commit. A blocked append or added passkey takes its
-// snapshot after the lock, sees the passkeys gone and inserts nothing (items::append, credentials::insert):
-// no row outlives the user, and no registration under way brings it back.
+// SHARE lets reads through. Blocked append or new passkey takes snapshot after lock, finds no passkey, inserts nothing.
 pub async fn purge(pool: &PgPool, user: Uuid) -> Result<Purged, sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::query("LOCK TABLE items, credentials IN SHARE MODE")

@@ -2,14 +2,18 @@
 
 Eider = self-hosted DuckDuckGo Email Protection panel. Rust/Axum server, React/Vite frontend embedded via `rust-embed`, PostgreSQL 18+ only. Goal: keep user's alias list private from server that stores it.
 
-## Docs
+## Writing
 
-- README = front page for users and operators, humanized prose: what app is, pictures, first start, what user cannot undo, limits. No implementation detail. This file: what next code change needs, caveman. `verify/README.md`: what proofs show and assume.
+- README = front page for users and operators, short humanized prose: one sentence that defines app, pictures, first start, features, then what user cannot undo and limits. No implementation detail. This file: what next code change needs, caveman. `verify/README.md`: what proofs show and assume.
 - `docs/` = for experienced operator or engineer, register of systems paper: exact terms, each mechanism with its cost and consequence, each number with its conditions, sentences that connect cause and effect. No hype, no history. Same section names in all four apps, in this order, where app has subject: Deployment model, Authentication, Authorization, Storage, Backup and recovery, Upgrades, Limits, Configuration.
 - File names in `docs/` = one vocabulary for Lynx, Serval, Eider and Nuthatch. Lower case, hyphens, noun for subject, then variant: `operations.md` (deploy, access, recovery, configuration), `api.md` (endpoints), `performance.md` (design for speed), `measurement.md` (method), `benchmarks/<date>-<subject>.md` (one record), `screens-light.webp`, `screens-dark.webp` (README pictures). Title = app, then subject. New purpose = one new noun of same kind, added here in all four. Capitals only for names that tools look for: `README.md`, `AGENTS.md`, `LICENSE`.
 - README pictures = two phone screens (390x660 at 2x) side by side, rounded, transparent around, WebP quality 80. Example data only, and names from outside services in their real shape. Shown screen changes = both pictures change, same PR.
+- Text on screen, in CLI, log and errors = least that works: delete what screen already says, then word the rest. Standard term; no hype, no homely words ("bound to its hostname", not "belongs to it forever"). Heading, label = noun. Button = verb. Labels of one set = one shape. Full sentence only for note, question, error, log line. Error = what failed, then what to do. One name per thing. No dash, no "(s)", no "optional".
+- Comment = reason code cannot show: outside behavior, order, hazard, stored format, unit, measured cost. Every reader pays for it, and it goes stale unseen: try better name first. Caveman, one line, about ten words. Never restates name, type or next line. No banners. Same for doc comments, unless tool prints them (clap help).
 - Docs and comments state current truth only. No history: no "was", "previously", "reused", "no longer", no decision dates, no story of how code got here. Git keeps history.
 - Line stays only while next change needs it. Settled or stale = delete. Change = edit line in place, never append correction.
+- Setup = `docker-compose.yml` and `.env`, same shape in Lynx, Serval, Eider and Nuthatch. Compose file needs no edit for a setting: it sets `DATABASE_URL`, stops with a reason when required variable is missing, passes all of `.env`. README shows one finished `.env`: secret, address, sign-in, each group with one line of comment above, never beside: `docker run --env-file` takes that for value. No `.env.example`: second copy goes stale.
+- New or changed environment variable: update `src/config.rs` and table in `docs/operations.md` together. Into README only if every deployment needs it.
 
 ## Principles
 
@@ -78,7 +82,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 ## 6. Least code, least runtime
 
 - First check problem exists, then simplest design. Prefer deleting to adding. One implementation per concern. Abstraction only for second real use.
-- Comments rare, caveman, one line if possible: only what code cannot say. No doc comments restating names. Files small, single-purpose.
+- Files small, single-purpose.
 - Dependencies latest stable. Official actions pinned to `v{major}`.
 - `frontend/src/lib/` = pure core: imports nothing outside itself (npm fine), `.ts` extensions, runs under `node --test`.
 - Hot paths at their bound. Server: page O(limit + log rows), save O(log rows), one query each. Client: per update O(changed) beyond one copy of alias list; never O(aliases × anything). Search: lowercased haystack per alias object; query holding last one searches last hits only (`searcher`).
@@ -97,8 +101,8 @@ Look:
 
 Words:
 - Vocabulary, never mix. Vault: create, unlock, lock (one Lock, also ends session). Duck account: sign in (adds new or refreshes known); named by address only, no rename; field `label` shown as "Notes" = user's own reminder (e.g. device), only on account page, never in place of address. Alias: "Create"; field `label` shown as "Site", beside "Notes". Passkey: add, rename, remove. Status words from `statusText` only.
-- Few words, plain verbs, "you" for user. No jargon user did not type (PRF only as named cause). No "optional", no dash, no contraction, no "(s)".
-- Shapes: title = noun phrase, no period. Button = verb. Switch label = what Eider does; its consequence = `hint`, in tooltip and `aria-description`. Note, question, error = full sentence with period. Error = what failed, then what to do. Same word for same thing everywhere ("web address", label, hint and error alike).
+- "You" for user. No jargon user did not type (PRF only as named cause). No contraction.
+- Switch label = what Eider does; its consequence = `hint`, in tooltip and `aria-description`. Label, hint and error use same word ("web address").
 
 Controls:
 - One `main` button a screen. Rest under `Menu` (⋯), same items in row and on page (`useAlias`, `useAccount`).

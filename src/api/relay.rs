@@ -56,15 +56,12 @@ fn admit(app: &App) -> Result<(), ApiError> {
     app.relay_limit.check().map_err(|_| ApiError::RateLimited)
 }
 
-// Sealed fields are accepted within FRESHNESS_MS of server time, either side, for client clock skew.
+// Clocks differ, either way.
 fn within_window(ts: u64, now: u64) -> bool {
     now.abs_diff(ts) <= FRESHNESS_MS
 }
 
-// A Duck username or alias local part: 1 to 64 bytes of ASCII letters and digits, plus '-' for
-// aliases. Nothing that could change a DuckDuckGo URL survives.
-// DuckDuckGo names: letters and digits plus one extra byte. A username may hold `_` (the rule in
-// DuckDuckGo's browser extension); a generated alias holds `-`.
+// No byte that could change a DuckDuckGo URL. Username may hold `_`: rule of their extension. Generated alias holds `-`.
 const USERNAME_EXTRA: u8 = b'_';
 const ALIAS_EXTRA: u8 = b'-';
 
@@ -155,7 +152,7 @@ pub struct StatusReq {
     sealed: String,
 }
 
-// Sealed with the token, so a proxy in the path cannot flip the requested state.
+// Sealed with token: proxy cannot flip it.
 #[derive(Deserialize)]
 struct SetActive {
     token: String,
@@ -189,7 +186,7 @@ pub async fn status(
 mod proofs {
     use super::*;
 
-    // The window is exactly |now - ts| <= FRESHNESS_MS for all u64 timestamps.
+    // Exactly |now - ts| <= FRESHNESS_MS, for every u64.
     #[kani::proof]
     fn window_is_symmetric_and_exact() {
         let (ts, now): (u64, u64) = (kani::any(), kani::any());
@@ -197,7 +194,7 @@ mod proofs {
         assert_eq!(within_window(ts, now), spec);
     }
 
-    // Accepted names hold only URL-unreserved bytes, so they cannot alter a query string or path.
+    // URL-unreserved bytes only.
     #[kani::proof]
     #[kani::unwind(10)]
     fn accepted_names_are_url_safe() {

@@ -13,9 +13,9 @@ export interface Keys {
     wrappedDek: Uint8Array<ArrayBuffer>;
 }
 
-// What the screens read. Each emit makes a new snapshot; lists and items that did not change keep their objects.
+// New one per emit. Unchanged lists and items keep their objects.
 export interface Snapshot {
-    accounts: ReadonlyMap<Username, Account>; // as they joined
+    accounts: ReadonlyMap<Username, Account>; // in join order
     aliases: readonly Alias[]; // newest first
     counts: ReadonlyMap<Username, number>; // aliases per account
     pending: number;
@@ -27,9 +27,8 @@ const fetchPage = (cursor: string | null) =>
         throw e instanceof ApiError && e.status === 400 && e.code === "cursor" ? new CursorRejected() : e;
     });
 
-// What the user sees: the server rows folded in order, then rows posted since the last sync began, then the outbox.
-// With keep on, the fold is stored on this device; off, it lives in memory and each open downloads the vault.
-// The view is rebuilt only when something it shows changed (stale); posting a save or a failed request does not.
+// View = server rows, then rows sent since sync began, then outbox.
+// Rebuilt only when something shown changed (`stale`).
 export class Vault {
     readonly keys: Keys;
     private readonly db: IDBDatabase;
@@ -43,7 +42,7 @@ export class Vault {
     private flushing: Promise<void> = Promise.resolve();
     private listeners = new Set<() => void>();
     private snapshot: Snapshot = { ...this.state, pending: 0, error: null };
-    // Sync started by opening. Fails only if session is over: then lock.
+    // Fails only if session is over: then lock.
     opened: Promise<void> = Promise.resolve();
 
     private constructor(keys: Keys, db: IDBDatabase, keep: boolean) {
@@ -70,9 +69,9 @@ export class Vault {
         [...entries.keys()].forEach((key, i) => v.outbox.set(key, bodies[i]));
         v.stale = true;
         v.emit();
-        // Stored vault shows while server is asked, as offline. None stored: nothing to show yet.
+        // Stored vault shows at once. None stored: wait, empty vault would lie.
         v.opened = v.catchUp();
-        v.flushing = v.opened; // save meanwhile waits: one sync at a time per tab
+        v.flushing = v.opened; // one sync at a time per tab
         if (!v.mirror.isKnown) await v.opened;
         return v;
     }
@@ -97,8 +96,7 @@ export class Vault {
 
     getSnapshot = () => this.snapshot;
 
-    // The device stops keeping a copy: the stored fold and the Recent list are deleted, and sync goes on in
-    // memory. Unsent edits stay. A commit already under way runs first: IndexedDB orders the two transactions.
+    // Unsent edits stay. Commit under way runs first: IndexedDB orders transactions.
     forget(): Promise<void> {
         clearRecent();
         this.mirror.detach();
@@ -111,7 +109,7 @@ export class Vault {
         this.listeners.clear();
     }
 
-    // Rows posted before this sync began are in its result, so they leave the overlay.
+    // Rows sent before it began are in its result.
     async sync(): Promise<void> {
         const sent = this.sent.length;
         await this.mirror.sync(fetchPage);
@@ -123,7 +121,7 @@ export class Vault {
         this.emit();
     }
 
-    // A save sends only the fields it changes.
+    // Changed fields only.
     async save(patch: Patch): Promise<void> {
         const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId), JSON.stringify(patch));
         const key = await idb.outbox.add(this.db, { ciphertext: encode(ct) });
@@ -138,10 +136,10 @@ export class Vault {
         return this.flushing;
     }
 
-    // Posts the outbox in order and removes each row only after the server has it.
+    // In order. Row leaves outbox once server has it.
     private async drain() {
         const entries = await idb.outbox.entries(this.db);
-        for (const [key, body] of this.outbox) if (!entries.has(key)) this.posted(key, body); // another tab sent it
+        for (const [key, body] of this.outbox) if (!entries.has(key)) this.posted(key, body); // other tab sent it
         for (const [key, row] of entries) {
             await api<void>("POST", "/items", row);
             await idb.outbox.remove(this.db, key);
@@ -152,7 +150,7 @@ export class Vault {
         if (entries.size) await this.sync();
     }
 
-    // The overlay applies sent, then the outbox: moving the outbox's first save to the end of sent changes nothing.
+    // Sent comes before outbox in view: moving first save over changes nothing.
     private posted(key: number, patch: Patch | null) {
         if (this.outbox.keys().next().value !== key) this.stale = true;
         this.outbox.delete(key);
@@ -167,7 +165,7 @@ export class Vault {
         }
     }
 
-    // Decrypts in parallel, applies in server order.
+    // Decrypt in parallel, apply in order.
     private async absorb(rows: readonly Row[], at: number): Promise<Log> {
         const patches = await Promise.all(rows.map((r) => this.decrypt(r)));
         const changed = this.base.fold(rows.map((r, i) => [iv(r), patches[i]] as const), at);

@@ -4,7 +4,7 @@ use reqwest::header::CONTENT_LENGTH;
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
-// Always a real DuckDuckGo Android app User-Agent, never a custom one.
+// Real Android app's. Never our own.
 const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/109.0.5414.86 Mobile DuckDuckGo/5 Safari/537.36";
 
 #[derive(Clone)]
@@ -93,7 +93,7 @@ impl Ddg {
         Ok(reply.address)
     }
 
-    // Turns forwarding on or off and returns DuckDuckGo's answer. None: not an address of this account.
+    // DuckDuckGo's answer. None: address is not on this account.
     pub async fn set_active(
         &self,
         token: &str,
