@@ -6,7 +6,7 @@ import { Menu } from "#kit/Menu.tsx";
 import { Note } from "#kit/Note.tsx";
 import { day } from "#kit/words.ts";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
-import { MAX, statusText, type Alias } from "../lib/vault.ts";
+import { statusText, type Alias } from "../lib/vault.ts";
 import { isOn } from "../local.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { AliasTile } from "./AliasTile.tsx";
@@ -72,7 +72,6 @@ function Loaded({ vault, snap, alias: a, writeFirst }: { vault: Vault; snap: Sna
                         <input
                             ref={site}
                             aria-label="Site"
-                            maxLength={MAX.label}
                             defaultValue={a.label}
                             aria-invalid={badSite || undefined}
                             aria-describedby={badSite ? siteNote : undefined}
@@ -88,7 +87,7 @@ function Loaded({ vault, snap, alias: a, writeFirst }: { vault: Vault; snap: Sna
                     </label>
                     <label>
                         <span>Notes</span>
-                        <textarea ref={notes} aria-label="Notes" rows={2} maxLength={MAX.notes} defaultValue={a.notes} onBlur={(e) => e.target.value !== a.notes && save({ notes: e.target.value })} />
+                        <textarea ref={notes} aria-label="Notes" rows={2} defaultValue={a.notes} onBlur={(e) => e.target.value !== a.notes && save({ notes: e.target.value })} />
                     </label>
                 </div>
                 {badSite && <Note id={siteNote}>{NOT_WEB_ADDRESS}</Note>}

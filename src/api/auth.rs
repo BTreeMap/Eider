@@ -14,13 +14,14 @@ use webauthn_rs::prelude::{
     RequestChallengeResponse,
 };
 
+use super::sent::{BEFORE_SIGN_IN, Sent};
 use super::{ApiError, FreshSession, Session, fresh_user};
 use crate::app::App;
 use crate::auth::{self, Asserted, Enroll, session_cookie};
 use crate::db::credentials;
 
 const MAX_WRAPPED_LEN: usize = 512;
-const MAX_LABEL_LEN: usize = 64;
+const MAX_LABEL_LEN: usize = 256;
 
 #[derive(Deserialize)]
 pub struct RegisterStart {
@@ -37,7 +38,7 @@ pub struct RegisterOptions {
 pub async fn register_start(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
-    Json(req): Json<RegisterStart>,
+    Sent(req): Sent<RegisterStart, BEFORE_SIGN_IN>,
 ) -> Result<Json<RegisterOptions>, ApiError> {
     let (user, enroll) = match req.invite {
         Some(invite) => (
@@ -76,7 +77,7 @@ pub struct Registered {
 
 pub async fn register_finish(
     State(app): State<Arc<App>>,
-    Json(req): Json<RegisterFinish>,
+    Sent(req): Sent<RegisterFinish, BEFORE_SIGN_IN>,
 ) -> Result<impl IntoResponse, ApiError> {
     let (user, state, enroll) = auth::registration_state(&app.keys.ceremony, &req.ceremony)
         .ok_or(ApiError::BadRequest("ceremony"))?;
@@ -139,7 +140,7 @@ pub struct LoggedIn {
 
 pub async fn login_finish(
     State(app): State<Arc<App>>,
-    Json(req): Json<LoginFinish>,
+    Sent(req): Sent<LoginFinish, BEFORE_SIGN_IN>,
 ) -> Result<impl IntoResponse, ApiError> {
     let state = auth::login_state(&app.keys.ceremony, &req.ceremony)
         .ok_or(ApiError::BadRequest("ceremony"))?;
@@ -198,7 +199,7 @@ pub async fn rename(
     State(app): State<Arc<App>>,
     Session(user): Session,
     Path(id): Path<String>,
-    Json(req): Json<Rename>,
+    Sent(req): Sent<Rename>,
 ) -> Result<StatusCode, ApiError> {
     let label = label(&req.label)?;
     if credentials::rename(&app.db, user, &credential_id(&id)?, label).await? {
@@ -216,8 +217,7 @@ fn credential_id(id: &str) -> Result<Vec<u8>, ApiError> {
 
 fn label(raw: &str) -> Result<&str, ApiError> {
     let label = raw.trim();
-    // PostgreSQL text cannot hold NUL
-    if label.is_empty() || label.chars().count() > MAX_LABEL_LEN || label.contains('\0') {
+    if label.is_empty() || label.len() > MAX_LABEL_LEN {
         return Err(ApiError::BadRequest("label"));
     }
     Ok(label)

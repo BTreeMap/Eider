@@ -19,6 +19,8 @@ pub enum ApiError {
     NotFound,
     #[error("conflict")]
     Conflict,
+    #[error("too_large")]
+    TooLarge,
     #[error("rate_limited")]
     RateLimited,
     #[error("upstream")]
@@ -38,6 +40,10 @@ impl From<sqlx::Error> for ApiError {
     fn from(e: sqlx::Error) -> Self {
         match &e {
             sqlx::Error::Database(d) if d.is_unique_violation() => ApiError::Conflict,
+            // PostgreSQL text cannot hold NUL. Label is only text a client can put one in.
+            sqlx::Error::Database(d) if d.code().as_deref() == Some("22021") => {
+                ApiError::BadRequest("label")
+            }
             _ => ApiError::Internal(e.into()),
         }
     }
@@ -63,6 +69,7 @@ impl IntoResponse for ApiError {
             ApiError::Forbidden => StatusCode::FORBIDDEN,
             ApiError::NotFound => StatusCode::NOT_FOUND,
             ApiError::Conflict => StatusCode::CONFLICT,
+            ApiError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             ApiError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ApiError::Upstream(_) => StatusCode::BAD_GATEWAY,
             ApiError::Internal(e) => {

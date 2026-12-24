@@ -6,10 +6,11 @@ import { Choice } from "#kit/Choice.tsx";
 import { CopyButton } from "#kit/Copy.tsx";
 import { Made } from "#kit/Made.tsx";
 import { Note } from "#kit/Note.tsx";
+import { SIZE, tooLong } from "#kit/sizes.ts";
 import { Tile } from "#kit/Tile.tsx";
 import { eider } from "../face.tsx";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
-import { address, MAX, type Address } from "../lib/vault.ts";
+import { address, type Address } from "../lib/vault.ts";
 import { isOn, noteRecent, recall, recent, remember } from "../local.ts";
 import { ddg } from "../relay.ts";
 import type { Snapshot, Vault } from "../vault.ts";
@@ -57,6 +58,9 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
         if (busy) return;
         void run(async () => {
             if (site === null) return setChecked(true);
+            // DuckDuckGo cannot take an alias back
+            const problem = tooLong("The site", site, SIZE.line);
+            if (problem) throw new Error(problem);
             const raw = await ddg.generate(account.token);
             const fresh = address(raw);
             if (!fresh) throw new Error(`DuckDuckGo sent an unexpected address: ${raw}`);
@@ -84,7 +88,6 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
                         <input
                             aria-label="Site"
                             placeholder="Which site is it for?"
-                            maxLength={MAX.label}
                             value={label}
                             onChange={(e) => setLabel(e.target.value)}
                             onBlur={() => {

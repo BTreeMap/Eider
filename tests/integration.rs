@@ -21,7 +21,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use eider::app::{App, relay_limiter};
-use eider::auth::{CEREMONY_TTL, FRESH_TTL, Invite, UserId, session_for_tests, webauthn};
+use eider::auth::{FRESH_TTL, Invite, PROMPT, UserId, session_for_tests, webauthn};
 use eider::ddg::Ddg;
 use eider::keys::Keys;
 use eider::token::now_ms;
@@ -509,7 +509,7 @@ async fn auth_boundaries() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert!(body["options"]["publicKey"]["challenge"].is_string());
-    let prompt = json!(CEREMONY_TTL.as_millis() as u64);
+    let prompt = json!(PROMPT.as_millis() as u64);
     assert_eq!(body["options"]["publicKey"]["timeout"], prompt);
     assert!(body["ceremony"].is_string());
 
@@ -927,6 +927,29 @@ async fn failed_elevation_keeps_the_session() {
 }
 
 #[tokio::test]
+async fn strangers_may_send_little_and_users_more() {
+    let h = Harness::new().await;
+    let (_, cookie) = h.user();
+    let body = |bytes: usize| Some(json!({ "ciphertext": "A".repeat(bytes) }));
+    for path in ["/register/start", "/register/finish", "/login/finish"] {
+        let uri = format!("/api/v1{path}");
+        for cookie in [None, Some(&*cookie)] {
+            let (s, body) = h.call("POST", &uri, cookie, body(64 << 10)).await;
+            assert_eq!(
+                (s, &body["error"]),
+                (StatusCode::PAYLOAD_TOO_LARGE, &json!("too_large"))
+            );
+        }
+    }
+    let save = |cookie, bytes| h.call("POST", "/api/v1/items", cookie, body(bytes));
+    assert_eq!(save(None, 3 << 20).await.0, StatusCode::UNAUTHORIZED);
+    let status = save(Some(&*cookie), 64 << 10).await.0;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let status = save(Some(&*cookie), 3 << 20).await.0;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
 async fn passkeys_rename_with_an_ordinary_session() {
     let h = Harness::new().await;
     let (user, _) = h.user();
@@ -956,7 +979,18 @@ async fn passkeys_rename_with_an_ordinary_session() {
         "label is trimmed and saved: {labels:?}"
     );
 
-    for bad in ["", "   ", &"x".repeat(65), "a\0b"] {
+    // longest that page allows, in script that takes most bytes
+    let (s, _) = h
+        .call(
+            "POST",
+            &rename(&a),
+            Some(&stale),
+            label(&"\u{5b57}".repeat(64)),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+
+    for bad in ["", "   ", &"x".repeat(257), "a\0b"] {
         let (s, body) = h.call("POST", &rename(&a), Some(&stale), label(bad)).await;
         assert_eq!(
             (s, &body["error"]),

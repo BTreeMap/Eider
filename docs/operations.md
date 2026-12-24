@@ -88,6 +88,18 @@ Changes made after the backup are lost from the list, although aliases created s
 
 Eider applies its schema migrations when it starts and records them in the database. An older image refuses to start on a database that a newer one has migrated, so take a backup before an upgrade: restoring it is the only way back.
 
+## Limits
+
+| Resource | Limit | Beyond it |
+|---|---|---|
+| Body of a request | 2 MiB | 413 |
+| Body of a request that registers or signs in | 64 KiB | 413 |
+| Name of a passkey | 256 bytes | 400 |
+| One change to a vault, encrypted | 32 KiB | 400 |
+| Time for a passkey prompt | 5 minutes in the browser, 10 minutes on the server | 400 |
+
+The page allows less, counted in UTF-16 units: 64 for the name of a passkey, 256 for a site or the note of an account, and 4,096 for the note of an alias. The largest change that these allow fits in 32 KiB once it is encrypted.
+
 ## Configuration
 
 The compose file sets `DATABASE_URL` and passes every other variable in `.env` to Eider. `docker compose up -d` applies a change. Without a value for `EIDER_ORIGIN` and `EIDER_RP_ID` it uses `http://localhost:8080` and `localhost`.

@@ -2,6 +2,7 @@ mod assets;
 mod auth;
 mod error;
 mod relay;
+mod sent;
 mod vault;
 
 use std::sync::Arc;

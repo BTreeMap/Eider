@@ -1,3 +1,4 @@
+import { SIZE, tooLong } from "#kit/sizes.ts";
 import { api, ApiError } from "./api.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { kekFromPrf, newDek, unwrapDek, wrapDek } from "./lib/crypto.ts";
@@ -75,6 +76,10 @@ export async function addPasskey(keys: Keys): Promise<void> {
 export const revokePasskey = (keys: Keys, id: string) =>
     fresh(keys.userId, () => api<void>("POST", `/credentials/${id}/revoke`));
 
-export const renamePasskey = (id: string, label: string) => api<void>("POST", `/credentials/${id}/rename`, { label });
+export async function renamePasskey(id: string, label: string): Promise<void> {
+    const problem = tooLong("The name", label, SIZE.name);
+    if (problem) throw new Error(problem);
+    await api<void>("POST", `/credentials/${id}/rename`, { label });
+}
 
 export const signOut = () => api<void>("POST", "/logout");

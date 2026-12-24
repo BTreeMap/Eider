@@ -8,6 +8,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use super::sent::Sent;
 use super::{ApiError, Session};
 use crate::app::App;
 use crate::seal::{ReplyKey, SealError};
@@ -83,7 +84,7 @@ pub struct LoginLink {
 pub async fn login_link(
     State(app): State<Arc<App>>,
     _: Session,
-    Json(req): Json<LoginLink>,
+    Sent(req): Sent<LoginLink>,
 ) -> Result<axum::http::StatusCode, ApiError> {
     admit(&app)?;
     app.ddg.login_link(username(&req.username)?).await?;
@@ -109,7 +110,7 @@ pub struct Sealed {
 pub async fn login(
     State(app): State<Arc<App>>,
     _: Session,
-    Json(req): Json<Login>,
+    Sent(req): Sent<Login>,
 ) -> Result<Json<Sealed>, ApiError> {
     admit(&app)?;
     let (Otp { otp }, reply) = open(&app, &req.sealed, "/api/v1/ddg/login")?;
@@ -138,7 +139,7 @@ pub struct Generated {
 pub async fn generate(
     State(app): State<Arc<App>>,
     _: Session,
-    Json(req): Json<Generate>,
+    Sent(req): Sent<Generate>,
 ) -> Result<Json<Generated>, ApiError> {
     admit(&app)?;
     let (Token { token }, _) = open(&app, &req.sealed, "/api/v1/ddg/generate")?;
@@ -167,7 +168,7 @@ pub struct StatusBody {
 pub async fn status(
     State(app): State<Arc<App>>,
     _: Session,
-    Json(req): Json<StatusReq>,
+    Sent(req): Sent<StatusReq>,
 ) -> Result<Json<StatusBody>, ApiError> {
     admit(&app)?;
     let (SetActive { token, active }, _) = open(&app, &req.sealed, "/api/v1/ddg/status")?;

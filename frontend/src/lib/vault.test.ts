@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { SIZE } from "#kit/sizes.ts";
 import { encode } from "./b64.ts";
 import { newDek, sealItem } from "./crypto.ts";
 import { rng } from "./fake.ts";
-import { address, apply, emptyLog, Folded, fold, iv, MAX, parsePatch, searcher, signIn, username, view, type Address, type Alias, type Log, type Patch, type State, type Username } from "./vault.ts";
+import { address, apply, emptyLog, Folded, fold, iv, overlong, parsePatch, searcher, signIn, username, view, type Address, type Alias, type Log, type Patch, type State, type Username } from "./vault.ts";
 
 const quiet = address("quiet-river-stone")!;
 const alice = username("alice")!;
@@ -194,11 +195,19 @@ test("the largest row the UI can save fits the server's 32 KiB cap", async () =>
     const local = "a".repeat(64);
     const patch: Patch = {
         alias: address(local)!,
-        set: { account: username(local)!, created: Number.MAX_SAFE_INTEGER, label: worst(MAX.label), notes: worst(MAX.notes), active: false, archived: false },
+        set: { account: username(local)!, created: Number.MAX_SAFE_INTEGER, label: worst(SIZE.line), notes: worst(SIZE.note), active: false, archived: false },
     };
+    assert.equal(overlong(patch), undefined);
     const sealed = await sealItem(await newDek(), "00000000-0000-4000-8000-000000000000", JSON.stringify(patch));
     assert.ok(sealed.length <= 32 * 1024, `${sealed.length} bytes`); // `MAX_CIPHERTEXT_LEN` in src/api/vault.rs
     assert.ok(sealed.length > 24 * 1024, "the cap leaves room, not a wide margin");
+});
+
+test("a longer one names the field", () => {
+    const [account, alias] = [username("me")!, address("quiet-lake-heron")!];
+    assert.equal(overlong({ account, set: { label: "a".repeat(257) } }), "The note is 1 character too long.");
+    assert.equal(overlong({ alias, set: { label: "a".repeat(258) } }), "The site is 2 characters too long.");
+    assert.equal(overlong({ alias, set: { notes: "a".repeat(4099) } }), "The note is 3 characters too long.");
 });
 
 test("an unchanged item keeps its display object across views", () => {

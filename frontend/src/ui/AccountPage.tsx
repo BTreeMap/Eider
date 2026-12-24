@@ -2,7 +2,7 @@ import { CopyButton } from "#kit/Copy.tsx";
 import { Menu } from "#kit/Menu.tsx";
 import { Note } from "#kit/Note.tsx";
 import { Tile } from "#kit/Tile.tsx";
-import { MAX, type Account } from "../lib/vault.ts";
+import type { Account } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { addressOf, countOf } from "./names.ts";
 import { useAccount } from "./useAccount.tsx";
@@ -48,7 +48,7 @@ function Loaded({ vault, account: a, aliases }: { vault: Vault; account: Account
                 )}
                 <label>
                     <span>Notes</span>
-                    <textarea ref={notes} aria-label="Notes" rows={2} maxLength={MAX.label} defaultValue={a.label} onBlur={(e) => e.target.value !== a.label && save({ label: e.target.value })} />
+                    <textarea ref={notes} aria-label="Notes" rows={2} defaultValue={a.label} onBlur={(e) => e.target.value !== a.label && save({ label: e.target.value })} />
                 </label>
             </section>
         </>

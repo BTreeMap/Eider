@@ -1,3 +1,5 @@
+import { SIZE, tooLong } from "#kit/sizes.ts";
+
 declare const brand: unique symbol;
 // Without @duck.com.
 export type Username = string & { readonly [brand]: "Username" };
@@ -41,11 +43,12 @@ export interface Alias {
 type AccountFields = Omit<Account, "username">;
 type AliasFields = Omit<Alias, "address">;
 
-// UTF-16 units, as maxLength counts. `label` = Site, and account's notes.
-export const MAX = { label: 256, notes: 4096 } as const;
-
 // Wire format too. Only fields that save changes.
 export type Patch = { account: Username; set: Partial<AccountFields> } | { alias: Address; set: Partial<AliasFields> };
+
+// Server sees sealed row only. `label` = site, or note of an account.
+export const overlong = (p: Patch): string | undefined =>
+    "account" in p ? tooLong("The note", p.set.label ?? "", SIZE.line) : (tooLong("The site", p.set.label ?? "", SIZE.line) ?? tooLong("The note", p.set.notes ?? "", SIZE.note));
 
 // `active` = DuckDuckGo's last answer. Null: not on this account.
 export const statusText = (active: boolean | null) => (active === null ? "Not on account" : active ? "Active" : "Inactive");
