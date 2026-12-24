@@ -77,10 +77,17 @@ pub struct Registered {
 
 pub async fn register_finish(
     State(app): State<Arc<App>>,
+    headers: HeaderMap,
     Sent(req): Sent<RegisterFinish, BEFORE_SIGN_IN>,
 ) -> Result<impl IntoResponse, ApiError> {
     let (user, state, enroll) = auth::registration_state(&app.keys.ceremony, &req.ceremony)
         .ok_or(ApiError::BadRequest("ceremony"))?;
+    // New passkey signs nothing, so whoever logged ceremony token could add their own.
+    if enroll == Enroll::AddPasskey
+        && auth::session(&headers, &app.keys.session).is_none_or(|s| s.user != user)
+    {
+        return Err(ApiError::Unauthorized);
+    }
     let label = label(&req.label)?;
     if req.wrapped_dek.is_empty() || req.wrapped_dek.len() > MAX_WRAPPED_LEN {
         return Err(ApiError::BadRequest("wrapped_dek"));
@@ -154,7 +161,8 @@ pub async fn login_finish(
     let active = credentials::active(&app.db, user, cred_id)
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    let asserted = auth::verify_login(&app.webauthn, state, &req.credential, &active)
+    let asserted = auth::verify_login(&app.db, &app.webauthn, state, &req.credential, &active)
+        .await?
         .ok_or(ApiError::Unauthorized)?;
     let body = LoggedIn {
         user_id: asserted.user().uuid(),

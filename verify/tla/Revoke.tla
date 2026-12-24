@@ -16,6 +16,7 @@
    changes nothing, so it needs no action of its own. A rename updates one
    active row's label under the same row lock: it never changes the active set
    and holds one lock at a time, so it can delay a revoke but not deadlock it.
+   The same holds for a sign-in, which updates last_challenge.
    Deleting a user (users::purge) removes all of its rows and is left out: the
    invariant is about users that still exist.
 

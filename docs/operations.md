@@ -36,6 +36,8 @@ docker compose run --rm eider users delete <id>
 
 A session starts with a passkey assertion and lasts 30 days, however often it is used. Its cookie is `HttpOnly`, `SameSite=Strict` and, on an HTTPS origin, `Secure`. On each request the server also checks that the user still has an active passkey, and it requires an assertion from the last two minutes before it adds or removes a passkey.
 
+The answer to a passkey prompt is accepted once, so a sign-in request that a proxy has logged opens no second session. For each passkey the server stores when the newest challenge it answered was issued, and accepts only a newer one. Of two open prompts for the same passkey, the older one is therefore refused after the newer one has been answered. If the server's clock ran ahead and is set back, a passkey used in between is refused until the clock has caught up.
+
 The server keeps no list of sessions, so it cannot end a single one. Replacing `EIDER_SERVER_SECRET` ends all of them and leaves the vaults intact.
 
 ## Encryption

@@ -44,12 +44,13 @@ pub struct Listed {
     pub revoked_ms: Option<i64>,
 }
 
-// Needs active passkey. Purge locks table: racing add waits, then finds none.
+// Added passkey needs user, new user must be new: ceremony token alone does neither twice.
+// Purge locks table: racing add waits, then finds no user.
 pub async fn insert(pool: &PgPool, c: NewCredential<'_>) -> Result<bool, sqlx::Error> {
     let done = sqlx::query(
         "INSERT INTO credentials (id, user_id, passkey, wrapped_dek, label)
          SELECT $1, $2, $3, $4, $5
-         WHERE NOT $6 OR EXISTS (SELECT FROM credentials WHERE user_id = $2 AND revoked_at IS NULL)",
+         WHERE $6 = EXISTS (SELECT FROM credentials WHERE user_id = $2 AND revoked_at IS NULL)",
     )
     .bind(c.passkey.cred_id().as_slice())
     .bind(c.user.uuid())
@@ -79,6 +80,20 @@ pub async fn active(
         passkey,
         wrapped_dek,
     }))
+}
+
+// True once per challenge: passkey takes only one issued after its last.
+// Call after signature check: request without passkey must not write.
+pub async fn answer(pool: &PgPool, passkey: &Passkey, issued: u64) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE credentials SET last_challenge = $2
+         WHERE id = $1 AND revoked_at IS NULL AND last_challenge < $2",
+    )
+    .bind(passkey.cred_id().as_slice())
+    .bind(issued.cast_signed())
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 // Revoke always leaves one, so none = no such user.

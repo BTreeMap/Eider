@@ -5,10 +5,17 @@
    and so its own accounts and passkeys, and runs a phishing site that gets
    Alice's authenticator to sign challenges for its own rpId.
 
-   Assumed: Alice's connection to the server is private, so the attacker never
-   sees her assertions or her cookie. This covers neither a replay of
-   login/finish within CEREMONY_TTL nor a stolen session cookie; a cookie younger
-   than FRESH_TTL is enough to add a passkey (see verify/README.md).
+   It also reads the body of each finish request Alice sends, as from the log
+   of a proxy: login/finish once the server has answered, register/finish even
+   before.
+
+   Assumed: Alice's connection to the server is private until then, and her
+   cookie always. A stolen cookie younger than FRESH_TTL is enough to add a
+   passkey (see verify/README.md).
+
+   Single use is a restriction: one finish per passkey and challenge. The code
+   accepts less: only a challenge issued after the last one the passkey answered
+   (credentials::answer, one atomic UPDATE).
 
    Tokens are modeled as in src/auth.rs: ceremony state and sessions are MACed
    claims (one key with tags here; the code derives a key per purpose, which is
@@ -16,7 +23,11 @@
    with Kani; here a session simply proves that a passkey check happened.
 
    check_rp = false drops the server's rpId check: phishing signatures are then
-   expected to yield a session for Alice. *)
+   expected to yield a session for Alice.
+
+   once = false drops single use, bind = false the session that adding a passkey
+   needs at finish: a logged request is then expected to yield Alice's session
+   and a passkey of the attacker on her account. *)
 
 free tls: channel [private].
 free ks: key [private].
@@ -25,6 +36,7 @@ free sk_alice: skey [private].
 const rp_evil: bitstring.
 const none: bitstring.
 const t_login, t_login_fin, t_reg_sess, t_reg_inv, t_reg_fin, t_sess, t_invite, t_reg: bitstring.
+const new_user, add_passkey: bitstring.
 
 table creds(bitstring, pkey).
 
@@ -33,14 +45,21 @@ event SessionIssued(bitstring).
 event LoginSession(bitstring, bitstring).  (* session from login/finish, with its challenge *)
 event CredentialAdded(bitstring, pkey).
 event Created(pkey).                      (* Alice's authenticator made this passkey *)
+event Answered(pkey, bitstring, bitstring). (* passkey, challenge, finish that took it *)
 
 letfun session(u: bitstring) = (u, mac(ks, (t_sess, u))).
 letfun check_rp = true.
+letfun once = true.
+letfun bind = true.
+
+restriction k: pkey, chal: bitstring, x: bitstring, y: bitstring;
+    event(Answered(k, chal, x)) && event(Answered(k, chal, y)) ==> x = y.
 
 let LoginStart(ch: channel) =
     ! in(ch, =t_login); new chal: bitstring; out(ch, (chal, mac(ks, (t_login, chal)))).
 
-(* login/finish: identify, refuse a mismatched expected user, then verify. *)
+(* login/finish: identify, refuse a mismatched expected user, verify, then use the challenge up.
+   The answer names the challenge, as TLS ties it to its request. *)
 let LoginFinish(ch: channel) =
     ! in(ch, (=t_login_fin, chal: bitstring, m: bitstring, u: bitstring, sig: bitstring, expected: bitstring));
     if m = mac(ks, (t_login, chal)) then
@@ -48,28 +67,34 @@ let LoginFinish(ch: channel) =
     get creds(=u, k) in
     let (r: bitstring, =chal) = verify(k, sig) in
     if r = rp || not(check_rp) then
+    new finish: bitstring;
+    let used = (if once then chal else finish) in
+    event Answered(k, used, finish);
     event LoginSession(u, chal);
     event SessionIssued(u);
-    out(ch, session(u)).
+    out(ch, (t_login_fin, chal, session(u))).
 
 (* register/start with a session: a passkey for the session's own user. The code also needs the user to
    still have an active passkey, here and at finish; refusing more keeps every property. *)
 let RegisterWithSession(ch: channel) =
     ! in(ch, (=t_reg_sess, u: bitstring, sm: bitstring));
     if sm = mac(ks, (t_sess, u)) then
-    new chal: bitstring; out(ch, (u, chal, mac(ks, (t_reg, u, chal)))).
+    new chal: bitstring; out(ch, (u, chal, mac(ks, (t_reg, add_passkey, u, chal)))).
 
 (* register/start with an invite: always a new user id. *)
 let RegisterWithInvite(ch: channel) =
     ! in(ch, (=t_reg_inv, im: bitstring));
     if im = mac(ks, t_invite) then
-    new u: bitstring; new chal: bitstring; out(ch, (u, chal, mac(ks, (t_reg, u, chal)))).
+    new u: bitstring; new chal: bitstring; out(ch, (u, chal, mac(ks, (t_reg, new_user, u, chal)))).
 
-(* register/finish: the ceremony token fixes the user; the new credential signs nothing
-   ("none" attestation), so authorization comes from the token alone. Signs in. *)
+(* register/finish: the ceremony token fixes the user. The new credential signs nothing
+   ("none" attestation), so an added one also needs a session of that user. Signs in.
+   The code also refuses new_user once the user has a passkey. *)
 let RegisterFinish(ch: channel) =
-    ! in(ch, (=t_reg_fin, u: bitstring, chal: bitstring, m: bitstring, k: pkey));
-    if m = mac(ks, (t_reg, u, chal)) then
+    ! in(ch, ((=t_reg_fin, enroll: bitstring, u: bitstring, chal: bitstring, m: bitstring, k: pkey), sm: bitstring));
+    if m = mac(ks, (t_reg, enroll, u, chal)) then
+    let needed = (if bind && enroll = add_passkey then mac(ks, (t_sess, u)) else none) in
+    if sm = needed then
     event CredentialAdded(u, k);
     insert creds(u, k);
     event SessionIssued(u);
@@ -83,13 +108,17 @@ let Alice =
     ! ( out(tls, t_login);
         in(tls, (chal: bitstring, m: bitstring));
         event Signed(alice, chal);
-        out(tls, (t_login_fin, chal, m, alice, sign(sk_alice, (rp, chal)), none));
-        in(tls, (=alice, sm: bitstring));
         new sk_new: skey;
         event Created(pk(sk_new));
+        let finish = (t_login_fin, chal, m, alice, sign(sk_alice, (rp, chal)), none) in
+        out(tls, finish);
+        in(tls, (=t_login_fin, =chal, (=alice, sm: bitstring)));
+        out(c, finish);
         out(tls, (t_reg_sess, alice, sm));
         in(tls, (=alice, chal2: bitstring, m2: bitstring));
-        out(tls, (t_reg_fin, alice, chal2, m2, pk(sk_new))) ).
+        let added = (t_reg_fin, add_passkey, alice, chal2, m2, pk(sk_new)) in
+        out(c, added);
+        out(tls, (added, sm)) ).
 
 (* A phishing site gets her authenticator to sign anything for its own rpId. *)
 let Phished = ! in(c, x: bitstring); out(c, sign(sk_alice, (rp_evil, x))).
@@ -98,6 +127,7 @@ query ch: bitstring; event(SessionIssued(alice)) ==> event(Signed(alice, ch)).
 query k: pkey, ch: bitstring; event(CredentialAdded(alice, k)) ==> event(Signed(alice, ch)).
 query ch: bitstring; event(LoginSession(alice, ch)) ==> event(Signed(alice, ch)).
 query k: pkey; event(CredentialAdded(alice, k)) ==> event(Created(k)).
+query attacker(mac(ks, (t_sess, alice))).
 
 process
     insert creds(alice, pk(sk_alice));

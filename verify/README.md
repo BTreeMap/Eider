@@ -16,16 +16,19 @@ The relay part is neither secret from the server nor trustworthy if the server i
 
 ### Sessions and passkeys
 
-`proverif/auth.pv` treats the internet as the attacker. It holds an invite, so it has accounts and passkeys of its own, and it runs a phishing site that gets the user's authenticator to sign challenges for another domain. ProVerif proves four properties:
+`proverif/auth.pv` treats the internet as the attacker. It holds an invite, so it has accounts and passkeys of its own, and it runs a phishing site that gets the user's authenticator to sign challenges for another domain. It also reads the body of the user's sign-in request once the server has answered it, and of the request that adds a passkey, as the log of a proxy would show them. ProVerif proves five properties:
 
 - every session from login/finish follows a signature by the user's authenticator over that same challenge, for Eider's domain;
 - every session at all, including the one after adding a passkey, follows some such signature;
 - every passkey added to the user's account follows such a signature;
-- every passkey added to the user's account is one the user's authenticator created.
+- every passkey added to the user's account is one the user's authenticator created;
+- the attacker never learns a session of the user.
 
-Dropping the server's check of the relying-party ID breaks all four.
+Dropping the server's check of the relying-party ID breaks all five. Two other checks each have a broken variant too. If an answer could be used twice, a logged sign-in would give the attacker a session. If adding a passkey did not need the user's session when it finishes, the logged request would let the attacker add its own.
 
-The model assumes the user's connection to the server is private, so the attacker never sees her assertions or her cookie. Two cases are therefore not covered. A login/finish request replayed within its ten-minute lifetime would yield a session. A stolen session cookie younger than two minutes is enough to add the thief's own passkey, which can then sign in after the cookie expires and revoke the user's passkeys, locking her out of a vault it still cannot decrypt.
+The model takes single use as given: at most one accepted answer per passkey and challenge. In the code that is one UPDATE, which accepts only a challenge issued after the last one the passkey answered. The integration test `an_answer_signs_in_once` sends the same answer four times at once.
+
+The model assumes that the attacker sees nothing else of the user's connection, above all not her cookie. A stolen session cookie younger than two minutes is enough to add the thief's own passkey, which can then sign in after the cookie expires and revoke the user's passkeys, locking her out of a vault it still cannot decrypt.
 
 The code carries part of the argument in its types. `Asserted` can only be built by `verify_login` and `verify_registration`, and `issue_session` takes one. `UserId` can only be built inside `auth`, and every vault query takes one. These hold by convention more than by construction: the session key and the generic token signer are public, so other code in the crate could mint a session cookie without an `Asserted`. No code does. The freshness rule for passkey changes, a session issued at most two minutes ago, is the function `fresh_at`, which Kani proves exact for every pair of timestamps. It is checked when adding a passkey starts, not when it finishes, so a passkey can be added up to twelve minutes after the last assertion.
 
@@ -79,7 +82,8 @@ The proofs hold only as far as these assumptions do.
 
 - A malicious server can feed wrong values into the relay part of new items, and it can withhold rows or reorder them, rolling any field of an alias or account back to a value it once stored. It cannot read private parts or forge items.
 - A compromised server can serve altered JavaScript, which defeats every property above.
-- Replay within a token's lifetime, and stolen session cookies, as described under sessions.
+- Stolen session cookies, as described under sessions, and a sign-in request that reaches the attacker before it reaches the server.
+- The request that creates a vault. An integration test checks that, once answered, it adds no other passkey to that vault.
 - A database restore that reuses seq values; the restore step in `docs/operations.md` prevents it.
 - `eider users delete`, which removes a user's passkeys and rows on purpose. Integration tests check that the user's sessions stop at once and that later appends, and passkeys whose registration finishes after the delete, are refused. Requests racing the delete rely on the purge's table locks, which nothing checks by machine.
 - Timing and other side channels.

@@ -20,11 +20,14 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use authenticator::Authenticator;
 use eider::app::{App, relay_limiter};
 use eider::auth::{FRESH_TTL, Invite, PROMPT, UserId, session_for_tests, webauthn};
 use eider::ddg::Ddg;
 use eider::keys::Keys;
 use eider::token::now_ms;
+
+mod authenticator;
 
 const ORIGIN: &str = "http://localhost:8080";
 const SECRET: &[u8] = b"integration-secret-0123456789abcdef";
@@ -1100,4 +1103,101 @@ async fn deleting_a_user_removes_its_rows_and_sessions() {
             .await
             .unwrap()
     );
+}
+
+impl Harness {
+    async fn post(&self, uri: &str, cookie: Option<&str>, body: &Value) -> StatusCode {
+        self.call("POST", uri, cookie, Some(body.clone())).await.0
+    }
+
+    // Ceremony token and options of a new prompt.
+    async fn prompt(&self, uri: &str, cookie: Option<&str>, body: Value) -> (Value, Value) {
+        let (s, v) = self.call("POST", uri, cookie, Some(body)).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        (v["ceremony"].clone(), v["options"].clone())
+    }
+
+    // Finish request for new vault.
+    async fn join(&self, passkey: &Authenticator) -> (Value, Value) {
+        let invite = self.app.keys.invite.issue(&Invite, FRESH_TTL);
+        let body = json!({"invite": invite});
+        let (ceremony, options) = self.prompt("/api/v1/register/start", None, body).await;
+        (registered(&ceremony, passkey.create(&options)), options)
+    }
+
+    async fn sign_in(&self, passkey: &Authenticator, user: Uuid) -> Value {
+        let (ceremony, options) = self.prompt("/api/v1/login/start", None, json!({})).await;
+        json!({"ceremony": ceremony, "credential": passkey.get(&options, user)})
+    }
+}
+
+fn registered(ceremony: &Value, credential: Value) -> Value {
+    json!({"ceremony": ceremony, "credential": credential, "label": "test", "wrapped_dek": "AAAA"})
+}
+
+const REGISTER: &str = "/api/v1/register/finish";
+const LOGIN: &str = "/api/v1/login/finish";
+
+#[tokio::test]
+async fn an_answer_signs_in_once() {
+    let h = Harness::new().await;
+    let passkey = Authenticator::new();
+    let (join, _) = h.join(&passkey).await;
+    let (s, v) = h.call("POST", REGISTER, None, Some(join)).await;
+    assert_eq!(s, StatusCode::OK);
+    let user = v["user_id"].as_str().unwrap().parse().unwrap();
+
+    let older = h.sign_in(&passkey, user).await;
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    let mut answer = h.sign_in(&passkey, user).await;
+
+    // Refused answer uses nothing up.
+    let signature = answer["credential"]["response"]["signature"].take();
+    answer["credential"]["response"]["signature"] =
+        older["credential"]["response"]["signature"].clone();
+    assert_eq!(h.post(LOGIN, None, &answer).await, StatusCode::UNAUTHORIZED);
+    answer["credential"]["response"]["signature"] = signature;
+
+    let post = || h.post(LOGIN, None, &answer);
+    let (a, b, c, d) = tokio::join!(post(), post(), post(), post());
+    let accepted = [a, b, c, d].iter().filter(|s| s.is_success()).count();
+    assert_eq!(accepted, 1);
+    for late in [&answer, &older] {
+        assert_eq!(h.post(LOGIN, None, late).await, StatusCode::UNAUTHORIZED);
+    }
+
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    let next = h.sign_in(&passkey, user).await;
+    assert_eq!(h.post(LOGIN, None, &next).await, StatusCode::OK);
+}
+
+// As if proxy had logged request: attacker has ceremony token, not cookie.
+#[tokio::test]
+async fn a_logged_registration_adds_no_other_passkey() {
+    let h = Harness::new().await;
+    let (join, options) = h.join(&Authenticator::new()).await;
+    let (s, v) = h.call("POST", REGISTER, None, Some(join.clone())).await;
+    assert_eq!(s, StatusCode::OK);
+    let user = v["user_id"].as_str().unwrap().parse().unwrap();
+    let theirs = registered(&join["ceremony"], Authenticator::new().create(&options));
+    for body in [&join, &theirs] {
+        assert_eq!(h.post(REGISTER, None, body).await, StatusCode::UNAUTHORIZED);
+    }
+
+    let cookie = h.cookie(user, now_ms());
+    let start = "/api/v1/register/start";
+    let (ceremony, options) = h.prompt(start, Some(&cookie), json!({})).await;
+    let mine = registered(&ceremony, Authenticator::new().create(&options));
+    let theirs = registered(&ceremony, Authenticator::new().create(&options));
+    let (_, stranger) = h.member().await;
+    for cookie in [None, Some(stranger.as_str())] {
+        let s = h.post(REGISTER, cookie, &theirs).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(h.post(REGISTER, Some(&cookie), &mine).await, StatusCode::OK);
+
+    let (_, listed) = h
+        .call("GET", "/api/v1/credentials", Some(&cookie), None)
+        .await;
+    assert_eq!(listed.as_array().unwrap().len(), 2);
 }

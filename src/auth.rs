@@ -4,6 +4,7 @@ use anyhow::Result;
 use axum::http::HeaderMap;
 use axum::http::header::COOKIE;
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 use uuid::Uuid;
 use webauthn_rs::prelude::{
     DiscoverableAuthentication, Passkey, PasskeyRegistration, PublicKeyCredential,
@@ -11,7 +12,7 @@ use webauthn_rs::prelude::{
 };
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
-use crate::db::credentials::Active;
+use crate::db::credentials::{self, Active};
 use crate::token::{MacKey, now_ms};
 
 // WebAuthn's default. Chrome keeps prompt open for 3 minutes at least.
@@ -53,6 +54,7 @@ impl Asserted {
 enum Ceremony {
     Login {
         state: DiscoverableAuthentication,
+        iat: u64,
     },
     Register {
         user: Uuid,
@@ -108,7 +110,8 @@ pub fn new_user(invites: &MacKey, invite: &str) -> Option<UserId> {
 }
 
 pub fn start_login(ceremonies: &MacKey, state: DiscoverableAuthentication) -> String {
-    ceremonies.issue(&Ceremony::Login { state }, CEREMONY_TTL)
+    let iat = now_ms();
+    ceremonies.issue(&Ceremony::Login { state, iat }, CEREMONY_TTL)
 }
 
 pub fn start_registration(
@@ -128,9 +131,10 @@ pub fn start_registration(
     )
 }
 
-pub fn login_state(ceremonies: &MacKey, token: &str) -> Option<DiscoverableAuthentication> {
+// With issue time of its challenge.
+pub fn login_state(ceremonies: &MacKey, token: &str) -> Option<(DiscoverableAuthentication, u64)> {
     match ceremonies.accept(token)? {
-        Ceremony::Login { state } => Some(state),
+        Ceremony::Login { state, iat } => Some((state, iat)),
         Ceremony::Register { .. } => None,
     }
 }
@@ -150,16 +154,18 @@ pub fn registration_state(
 }
 
 // Credential row names its owner.
-pub fn verify_login(
+pub async fn verify_login(
+    db: &PgPool,
     webauthn: &Webauthn,
-    state: DiscoverableAuthentication,
+    (state, iat): (DiscoverableAuthentication, u64),
     credential: &PublicKeyCredential,
     active: &Active,
-) -> Option<Asserted> {
-    webauthn
+) -> Result<Option<Asserted>, sqlx::Error> {
+    let signed = webauthn
         .finish_discoverable_authentication_v2(credential, state, active.passkey())
-        .ok()
-        .map(|_| Asserted(UserId(active.user_id())))
+        .is_ok();
+    let accepted = signed && credentials::answer(db, active.passkey(), iat).await?;
+    Ok(accepted.then_some(Asserted(UserId(active.user_id()))))
 }
 
 pub fn verify_registration(

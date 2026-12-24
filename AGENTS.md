@@ -63,7 +63,8 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Ceremonies, sessions, cursors, invites = signed tokens (`token.rs`): base64url(json ‖ 16-byte keyed BLAKE3 MAC), one key per purpose, optional expiry.
 - Session issued only right after passkey assertion, never refreshed; carries `iat`; cookie HttpOnly, SameSite=Strict, 30 days. Counts only while its user has active passkey: `Session` checks per request (`signed_in`); item routes take `SessionCookie` and their one statement checks (`items::page`, `items::append`), so page and save = one query each.
 - Add or revoke passkey needs session younger than `FRESH_TTL` (2 min, `FreshSession`). Reauth = ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps current session. One active passkey always remains. Browser's prompt = `PROMPT` (5 min), ceremony token = `CEREMONY_TTL` (10 min): new passkey can take two prompts.
-- Registration ceremony carries `Enroll`: new user (invite) or added passkey. Added passkey inserted only while user still has active passkey (`credentials::insert`).
+- Answer signs in once: passkey row keeps issue time of newest challenge it answered (`last_challenge`), `credentials::answer` takes only newer, in one UPDATE, after signature check. Same rule in Nuthatch.
+- Registration ceremony carries `Enroll`: new user (invite) or added passkey. New passkey signs nothing, so ceremony token alone never suffices: added one needs session of same user at finish, and `credentials::insert` takes it only while user has active passkey, new user's only while there is none.
 - Signature counters irrelevant (synced passkeys report 0). Never store, never check.
 - No users table: user = `user_id` on credential rows. Each invite use mints new user; invite reusable until expiry.
 - Admin CLI `eider users list|delete` needs only `DATABASE_URL`. Strip control characters from passkey names before printing.
