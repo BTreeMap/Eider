@@ -24,12 +24,13 @@ tlc() { # model config expected(pass|"invariant name")
     fi
 }
 
-pv() { # file expected(true|false) [letfun flag value]
+pv() { # file expected(true|false) [letfun flag value [query: only lines with this word]]
     local src="proverif/$1.pv" label="proverif $1"
     if [ $# -gt 2 ]; then
         src="$work/$1-$3.pv" label="proverif $1 with $3 = $4"
         sed -E "s/^letfun $3 = [a-z]+\./letfun $3 = $4./" "proverif/$1.pv" >"$src"
         grep -q "^letfun $3 = $4\.$" "$src" || { bad "$label: no letfun $3"; return; }
+        [ $# -lt 5 ] || sed -i "/^query/{/$5/!d}" "$src"
     fi
     local out="$work/$(basename "$src").out"
     "$PROVERIF" -lib proverif/eider.pvl "$src" >"$out" 2>&1 || true
@@ -60,6 +61,8 @@ for part in ${*:-sync revoke proverif kani}; do
         pv vault false leak_provider true
         pv auth true
         pv auth false check_rp false
+        pv auth false once false attacker # other properties may hold, or not terminate
+        pv auth false bind false Created
         pv relay true
         pv relay false leak_server_key true ;;
     kani)
