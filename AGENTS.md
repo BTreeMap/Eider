@@ -56,6 +56,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 - Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Empty page with same cursor writes nothing. Failed commit: next sync reloads. Refused cursor (400 `cursor`: secret changed, or cursor's row gone after restore) = reset once (`CursorRejected`). Open O(items), sync O(new rows). View = fold of server rows, then sent, then outbox.
 - `seq` stays server-side except inside signed cursor; client knows server order only as row position (head `count`, `Entry.first`). Restore step in `docs/operations.md` moves `seq` past old values, so no new row takes number a device saw; keep it valid.
 - Input: take all that standard allows, and some drift: longer, padded, other case. Refuse only what no honest client sends, such as NUL, which PostgreSQL text cannot hold: 4xx, never 500, and honest requests pay nothing for check. Output: exactly as standard says.
+- Length = one `len()` when value is saved, in server only. Bytes: name 256, line 1,024, note 16 KiB, link 64 KiB, text 8 MiB. Page allows a quarter in UTF-16 units (`kit/sizes.ts`) and says when text is longer, never `maxLength`: it cuts pasted text unseen. Columns = `text`, no length. What software makes (id, key, token) = its own format, no size here. Whole request = twice largest honest one, at least.
 
 ## 3. Server keeps no session or request state
 

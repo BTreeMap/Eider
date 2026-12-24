@@ -5,6 +5,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
+use super::sent::Sent;
 use super::{ApiError, SessionCookie};
 use crate::app::App;
 use crate::db::items::{self, Item, Page};
@@ -69,7 +70,7 @@ pub struct PutItem {
 pub async fn put(
     State(app): State<Arc<App>>,
     SessionCookie(user): SessionCookie,
-    Json(req): Json<PutItem>,
+    Sent(req): Sent<PutItem>,
 ) -> Result<StatusCode, ApiError> {
     if req.ciphertext.is_empty() || req.ciphertext.len() > MAX_CIPHERTEXT_LEN {
         return Err(ApiError::BadRequest("ciphertext"));
