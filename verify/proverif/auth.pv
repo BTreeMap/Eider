@@ -1,9 +1,10 @@
 (* Who can obtain a session or a new passkey for Alice.
 
    The server is honest and holds its MAC key (derived from EIDER_SERVER_SECRET).
-   The attacker is the open internet: it calls every endpoint, holds an invite
-   and so its own accounts and passkeys, and runs a phishing site that gets
-   Alice's authenticator to sign challenges for its own rpId.
+   The attacker is the open internet: it calls every endpoint that signs in or
+   registers, holds an invite and so its own accounts and passkeys, and runs a
+   phishing site that gets Alice's authenticator to sign challenges for its own
+   rpId.
 
    It also reads the body of each finish request Alice sends, as from the log
    of a proxy: login/finish once the server has answered, register/finish even
@@ -13,9 +14,14 @@
    cookie always. A stolen cookie younger than FRESH_TTL is enough to add a
    passkey (see verify/README.md).
 
-   Single use is a restriction: one finish per passkey and challenge. The code
-   accepts less: only a challenge issued after the last one the passkey answered
-   (credentials::answer, one atomic UPDATE).
+   Single use is a restriction: one finish per row of creds and challenge. A key
+   that two users registered has two rows, and one signature counts once for
+   each. The code accepts less: only a challenge issued after the last one the
+   row answered (credentials::answer, one atomic UPDATE).
+
+   A signature over (rp, challenge) stands for an answer with the user verified,
+   given on Eider's own origin. webauthn-rs refuses every other
+   (an_answer_needs_this_site_and_a_verified_user).
 
    Tokens are modeled as in src/auth.rs: ceremony state and sessions are MACed
    claims (one key with tags here; the code derives a key per purpose, which is
@@ -38,22 +44,22 @@ const none: bitstring.
 const t_login, t_login_fin, t_reg_sess, t_reg_inv, t_reg_fin, t_sess, t_invite, t_reg: bitstring.
 const new_user, add_passkey: bitstring.
 
-table creds(bitstring, pkey).
+table creds(bitstring, bitstring, pkey).    (* row, user, passkey *)
 
 event Signed(bitstring, bitstring).        (* Alice's authenticator signed an Eider challenge *)
 event SessionIssued(bitstring).
 event LoginSession(bitstring, bitstring).  (* session from login/finish, with its challenge *)
 event CredentialAdded(bitstring, pkey).
 event Created(pkey).                      (* Alice's authenticator made this passkey *)
-event Answered(pkey, bitstring, bitstring). (* passkey, challenge, finish that took it *)
+event Answered(bitstring, bitstring, bitstring). (* row, challenge, finish that took it *)
 
 letfun session(u: bitstring) = (u, mac(ks, (t_sess, u))).
 letfun check_rp = true.
 letfun once = true.
 letfun bind = true.
 
-restriction k: pkey, chal: bitstring, x: bitstring, y: bitstring;
-    event(Answered(k, chal, x)) && event(Answered(k, chal, y)) ==> x = y.
+restriction row: bitstring, chal: bitstring, x: bitstring, y: bitstring;
+    event(Answered(row, chal, x)) && event(Answered(row, chal, y)) ==> x = y.
 
 let LoginStart(ch: channel) =
     ! in(ch, =t_login); new chal: bitstring; out(ch, (chal, mac(ks, (t_login, chal)))).
@@ -64,12 +70,12 @@ let LoginFinish(ch: channel) =
     ! in(ch, (=t_login_fin, chal: bitstring, m: bitstring, u: bitstring, sig: bitstring, expected: bitstring));
     if m = mac(ks, (t_login, chal)) then
     if expected = none || expected = u then
-    get creds(=u, k) in
+    get creds(row, =u, k) in
     let (r: bitstring, =chal) = verify(k, sig) in
     if r = rp || not(check_rp) then
     new finish: bitstring;
     let used = (if once then chal else finish) in
-    event Answered(k, used, finish);
+    event Answered(row, used, finish);
     event LoginSession(u, chal);
     event SessionIssued(u);
     out(ch, (t_login_fin, chal, session(u))).
@@ -96,14 +102,17 @@ let RegisterFinish(ch: channel) =
     let needed = (if bind && enroll = add_passkey then mac(ks, (t_sess, u)) else none) in
     if sm = needed then
     event CredentialAdded(u, k);
-    insert creds(u, k);
+    new row: bitstring;
+    insert creds(row, u, k);
     event SessionIssued(u);
     out(ch, session(u)).
 
 let Server(ch: channel) =
     LoginStart(ch) | LoginFinish(ch) | RegisterWithSession(ch) | RegisterWithInvite(ch) | RegisterFinish(ch).
 
-(* Alice unlocks over TLS, then adds a passkey with her session. *)
+(* Alice unlocks over TLS, then adds a passkey with her session. In the code its key comes after the
+   challenge. No property depends on that order, and with the key made first ProVerif finds the attack
+   of bind = false. *)
 let Alice =
     ! ( out(tls, t_login);
         in(tls, (chal: bitstring, m: bitstring));
@@ -130,6 +139,7 @@ query k: pkey; event(CredentialAdded(alice, k)) ==> event(Created(k)).
 query attacker(mac(ks, (t_sess, alice))).
 
 process
-    insert creds(alice, pk(sk_alice));
+    new row: bitstring;
+    insert creds(row, alice, pk(sk_alice));
     out(c, mac(ks, t_invite));
     ( Server(c) | Server(tls) | Alice | Phished )

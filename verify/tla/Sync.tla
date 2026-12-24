@@ -7,7 +7,8 @@
    insert of the user is in flight and the user's rows commit in seq order.
    Restore: the database goes back to an older backup, which holds the rows
    committed up to some seq; in-flight inserts are lost and the sequence
-   stays past every seq drawn before (the README restore step).
+   stays past every seq drawn before (the restore step in
+   docs/operations.md).
    Page: one SQL statement, so one snapshot. Known = TRUE: the page refuses a
    cursor whose row is gone. Otherwise it returns the first rows after the
    cursor in seq order, at least one when any exist and at most Limit (fewer
@@ -18,8 +19,9 @@
    function of them, and folding a page is appending its rows.
    Tab: keeps a view (the rows its state was folded from and the cursor they
    reach). It loads the view from the replica, then for each page folds the
-   rows and commits them with the cursor, until a page says no more; an empty
-   page commits nothing. A failed
+   rows and commits them with the cursor, until a page says no more. An empty
+   page commits nothing, unless the vault is empty and the replica has no
+   cursor yet: that commit makes other tabs stale. A failed
    request ends the sync with the view kept; the next sync continues from it.
    A failed commit makes the next sync load the view again, as Crash does. A
    tab can crash or reload at any step; the replica persists, the view does
@@ -32,7 +34,7 @@
 
    Not modeled: who writes the server rows (Insert is any writer, so the
    outbox is outside this model), a restore that lets seq values be drawn
-   again, which the README restore step prevents, and the replica of a device
+   again, which the restore step prevents, and the replica of a device
    that keeps no copy: one tab's, empty at every load, so each load starts as
    a reset does.
 
@@ -121,22 +123,24 @@ Fetch(t) ==
     /\ Goto(t, "append")
     /\ UNCHANGED server /\ UNCHANGED <<rows, cursor, view, vcursor, stale, resets, claim>>
 
-\* An empty page writes nothing (its cursor is the tab's own), so other tabs
-\* stay current.
+\* An empty page's cursor is the tab's own: nothing to write, other tabs stay
+\* current. Cursor 0 stands for both none yet, which is written, and the start
+\* of an empty vault, which is not.
 SavePage(t) ==
     /\ pc[t] = "append"
-    /\ IF staged[t].rows = <<>>
-         THEN Saved(t) /\ UNCHANGED <<rows, cursor, view, vcursor, stale>>
-       ELSE IF Cas /\ stale[t]
-         THEN Goto(t, "load") /\ Drop(t) /\ UNCHANGED <<rows, cursor, view, vcursor, stale>>
-         ELSE /\ rows' = rows \o staged[t].rows
-              /\ view' = [view EXCEPT ![t] = @ \o staged[t].rows]
-              /\ Wrote(t)
-              /\ IF Atomic
-                   THEN /\ cursor' = staged[t].cursor
-                        /\ vcursor' = [vcursor EXCEPT ![t] = staged[t].cursor]
-                        /\ Saved(t)
-                   ELSE UNCHANGED <<cursor, vcursor, staged, claim>> /\ Goto(t, "cursor")
+    /\ \/ /\ staged[t].rows = <<>>
+          /\ Saved(t) /\ UNCHANGED <<rows, cursor, view, vcursor, stale>>
+       \/ /\ staged[t].rows # <<>> \/ vcursor[t] = 0
+          /\ IF Cas /\ stale[t]
+               THEN Goto(t, "load") /\ Drop(t) /\ UNCHANGED <<rows, cursor, view, vcursor, stale>>
+               ELSE /\ rows' = rows \o staged[t].rows
+                    /\ view' = [view EXCEPT ![t] = @ \o staged[t].rows]
+                    /\ Wrote(t)
+                    /\ IF Atomic
+                         THEN /\ cursor' = staged[t].cursor
+                              /\ vcursor' = [vcursor EXCEPT ![t] = staged[t].cursor]
+                              /\ Saved(t)
+                         ELSE UNCHANGED <<cursor, vcursor, staged, claim>> /\ Goto(t, "cursor")
     /\ UNCHANGED server /\ UNCHANGED resets
 
 SaveCursor(t) ==
@@ -151,10 +155,10 @@ Again(t) ==
     /\ Goto(t, "fetch") /\ Drop(t) /\ resets' = [resets EXCEPT ![t] = 0]
     /\ UNCHANGED server /\ UNCHANGED <<rows, cursor, view, vcursor, stale>>
 
-\* A failed fetch or an aborted transaction: no write happens, the sync ends,
-\* and the view and its head are kept.
+\* A failed fetch: the sync ends, and the view and its head are kept. A failed
+\* commit writes nothing and loses the head, as Crash does.
 Abort(t) ==
-    /\ pc[t] \in {"fetch", "append"}
+    /\ pc[t] = "fetch"
     /\ Goto(t, "fetch") /\ Drop(t) /\ resets' = [resets EXCEPT ![t] = 0]
     /\ UNCHANGED server /\ UNCHANGED <<rows, cursor, view, vcursor, stale>>
 
@@ -167,7 +171,7 @@ Rejected(t) ==
          ELSE /\ Goto(t, "failed") /\ UNCHANGED <<rows, cursor, view, vcursor, stale, resets>>
     /\ UNCHANGED server /\ UNCHANGED <<staged, claim>>
 
-\* Reload: the tab's memory is lost, the replica persists.
+\* Reload or failed commit: the tab's view is lost, the replica persists.
 Crash(t) ==
     /\ pc[t] # "load"
     /\ Goto(t, "load") /\ Drop(t) /\ resets' = [resets EXCEPT ![t] = 0]

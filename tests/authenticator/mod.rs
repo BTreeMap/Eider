@@ -8,8 +8,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+pub const ORIGIN: &str = "http://localhost:8080";
+pub const DOMAIN: &str = "localhost";
+
 // User present and verified, synced.
-const FLAGS: u8 = 0b0001_1101;
+pub const VERIFIED: u8 = 0b0001_1101;
+pub const PRESENT: u8 = 0b0001_1001;
 const CARRIES_KEY: u8 = 0b0100_0000;
 
 pub struct Authenticator {
@@ -21,16 +25,16 @@ fn b64(bytes: impl AsRef<[u8]>) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn client_data(kind: &str, options: &Value) -> Vec<u8> {
+fn client_data(kind: &str, options: &Value, origin: &str) -> Vec<u8> {
     let challenge = &options["publicKey"]["challenge"];
-    json!({"type": kind, "challenge": challenge, "origin": "http://localhost:8080"})
+    json!({"type": kind, "challenge": challenge, "origin": origin})
         .to_string()
         .into_bytes()
 }
 
-fn data(flags: u8) -> Vec<u8> {
+fn data(domain: &str, flags: u8) -> Vec<u8> {
     let counter = [0; 4];
-    [&Sha256::digest("localhost")[..], &[flags], &counter].concat()
+    [&Sha256::digest(domain)[..], &[flags], &counter].concat()
 }
 
 impl Authenticator {
@@ -53,7 +57,7 @@ impl Authenticator {
         .concat();
         let aaguid = [0; 16];
         let data = [
-            &data(FLAGS | CARRIES_KEY)[..],
+            &data(DOMAIN, VERIFIED | CARRIES_KEY)[..],
             &aaguid,
             &[0, 16],
             self.id.as_bytes(),
@@ -68,14 +72,25 @@ impl Authenticator {
         .concat();
         let response = json!({
             "attestationObject": b64(attestation),
-            "clientDataJSON": b64(client_data("webauthn.create", options)),
+            "clientDataJSON": b64(client_data("webauthn.create", options, ORIGIN)),
         });
         self.credential(response)
     }
 
     pub fn get(&self, options: &Value, user: Uuid) -> Value {
-        let data = data(FLAGS);
-        let client = client_data("webauthn.get", options);
+        self.get_at(options, user, DOMAIN, ORIGIN, VERIFIED)
+    }
+
+    pub fn get_at(
+        &self,
+        options: &Value,
+        user: Uuid,
+        domain: &str,
+        origin: &str,
+        flags: u8,
+    ) -> Value {
+        let data = data(domain, flags);
+        let client = client_data("webauthn.get", options, origin);
         let signed = [&data[..], &Sha256::digest(&client)].concat();
         let signature: Signature = self.key.sign(&signed);
         let response = json!({

@@ -20,7 +20,7 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use authenticator::Authenticator;
+use authenticator::{Authenticator, DOMAIN, ORIGIN, PRESENT, VERIFIED};
 use eider::app::{App, relay_limiter};
 use eider::auth::{FRESH_TTL, Invite, PROMPT, UserId, session_for_tests, webauthn};
 use eider::ddg::Ddg;
@@ -29,7 +29,6 @@ use eider::token::now_ms;
 
 mod authenticator;
 
-const ORIGIN: &str = "http://localhost:8080";
 const SECRET: &[u8] = b"integration-secret-0123456789abcdef";
 
 static SCHEMA: Once = Once::new();
@@ -1169,6 +1168,39 @@ async fn an_answer_signs_in_once() {
     tokio::time::sleep(Duration::from_millis(2)).await;
     let next = h.sign_in(&passkey, user).await;
     assert_eq!(h.post(LOGIN, None, &next).await, StatusCode::OK);
+}
+
+// Given in verify/proverif/auth.pv.
+#[tokio::test]
+async fn an_answer_needs_this_site_and_a_verified_user() {
+    let h = Harness::new().await;
+    let passkey = Authenticator::new();
+    let (join, _) = h.join(&passkey).await;
+    let (_, v) = h.call("POST", REGISTER, None, Some(join)).await;
+    let user = v["user_id"].as_str().unwrap().parse().unwrap();
+    let start = "/api/v1/login/start";
+
+    for (domain, origin, flags) in [
+        ("evil.example", ORIGIN, VERIFIED),
+        (DOMAIN, "http://evil.example", VERIFIED),
+        (DOMAIN, "http://sub.localhost:8080", VERIFIED),
+        (DOMAIN, "http://localhost:8081", VERIFIED),
+        (DOMAIN, ORIGIN, PRESENT),
+    ] {
+        let (ceremony, options) = h.prompt(start, None, json!({})).await;
+        let credential = passkey.get_at(&options, user, domain, origin, flags);
+        let body = json!({"ceremony": ceremony, "credential": credential});
+        let s = h.post(LOGIN, None, &body).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{domain} {origin} {flags:b}");
+    }
+
+    let (ceremony, _) = h.prompt(start, None, json!({})).await;
+    let (_, other) = h.prompt(start, None, json!({})).await;
+    let body = json!({"ceremony": ceremony, "credential": passkey.get(&other, user)});
+    assert_eq!(h.post(LOGIN, None, &body).await, StatusCode::UNAUTHORIZED);
+
+    let answer = h.sign_in(&passkey, user).await;
+    assert_eq!(h.post(LOGIN, None, &answer).await, StatusCode::OK);
 }
 
 // As if proxy had logged request: attacker has ceremony token, not cookie.

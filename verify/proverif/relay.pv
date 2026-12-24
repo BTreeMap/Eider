@@ -15,10 +15,12 @@
    Not modeled: the fields sent in clear by design (Duck usernames, alias
    addresses, status answers), the status endpoint (it seals the token with
    the requested state the same way), and the timestamp, so a replay of an
-   envelope to the same path within five minutes is not excluded.
+   envelope to the same path is not excluded: the code accepts one until five
+   minutes past its timestamp. An alias address is outside the envelope, so a
+   replayed status request can name another alias of the same Duck account.
 
    leak_server_key = true hands the attacker s: recorded traffic is then
-   expected to open, as the README states. *)
+   expected to open, as docs/operations.md states. *)
 
 free s: exponent [private].
 free otp: bitstring [private].

@@ -63,7 +63,7 @@ enum Ceremony {
     },
 }
 
-// Added passkey needs user to still exist at end: registration cannot bring back deleted one.
+// Added passkey needs user to still exist at end: adding cannot bring back deleted one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Enroll {
