@@ -94,17 +94,17 @@ await page.evaluate((name) => new Promise((resolve) => (indexedDB.open(name).ons
 await press("New vault");
 await field("Invite").fill(invite);
 await press("Create vault");
-await page.getByText("No Duck account yet").waitFor({ timeout: 15000 });
+await page.getByText("No Duck accounts yet").waitFor({ timeout: 15000 });
 step("registered and unlocked with empty vault");
 
-await press("Sign in to one");
+await press("Add account");
 await signIn("tok-123");
 await field("Site").waitFor();
 await synced();
 // Chrome takes "my bank" as host, site check must not.
 await field("Site").fill("my bank");
 await press("Create");
-await page.getByText("Enter a web address, like github.com.").waitFor();
+await page.getByText("Enter a domain, like github.com.").waitFor();
 await field("Site").fill("");
 await reopened();
 step("account saved and synced; a site Chrome would accept as a host is still refused");

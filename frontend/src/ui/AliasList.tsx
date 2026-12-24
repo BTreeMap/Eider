@@ -2,8 +2,8 @@ import { memo, type ReactNode } from "react";
 import { Mail, Pencil } from "lucide-react";
 import { Button } from "#kit/Button.tsx";
 import { CopyIcon } from "#kit/Copy.tsx";
+import { InPlace } from "#kit/InPlace.tsx";
 import { Menu, MenuItem } from "#kit/Menu.tsx";
-import { Note } from "#kit/Note.tsx";
 import { statusText, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { AliasTile } from "./AliasTile.tsx";
@@ -36,27 +36,24 @@ const AliasRow = memo(function AliasRow({ vault, alias: a, account, go }: { vaul
     const { error, question, items } = useAlias(vault, a, account);
     const { address } = a;
     return (
-        <li>
-            <div className={a.active ? "row" : "row off"}>
-                <AliasTile alias={a} />
-                <button type="button" className="what" onClick={() => go({ page: "alias", address })}>
-                    <span className="cut">{nameOf(a)}</span>
-                    {a.active ? a.label && <span className="soft small cut">{address}</span> : <span className="warn small">{statusText(a.active)}</span>}
-                </button>
-                <span className="ends">
-                    <CopyIcon text={address} label={`Copy ${address}`} />
-                    <Menu label={`More for ${address}`}>
-                        <MenuItem icon={Mail} onSelect={() => go({ page: "alias", address, writing: true })}>
-                            Write
-                        </MenuItem>
-                        <MenuItem icon={Pencil} onSelect={() => go({ page: "alias", address })}>
-                            Edit
-                        </MenuItem>
-                        {items}
-                    </Menu>
-                </span>
-            </div>
-            {error && <Note>{error}</Note>}
+        <li className={a.active ? "row" : "row off"}>
+            <AliasTile alias={a} />
+            <button type="button" className="what" onClick={() => go({ page: "alias", address })}>
+                <span className="cut">{nameOf(a)}</span>
+                <InPlace error={error}>{a.active ? a.label && <span className="soft cut">{address}</span> : <span className="warn">{statusText(a.active)}</span>}</InPlace>
+            </button>
+            <span className="ends">
+                <CopyIcon text={address} label={`Copy ${address}`} />
+                <Menu label={`More for ${address}`}>
+                    <MenuItem icon={Mail} onSelect={() => go({ page: "alias", address, writing: true })}>
+                        Write
+                    </MenuItem>
+                    <MenuItem icon={Pencil} onSelect={() => go({ page: "alias", address })}>
+                        Edit
+                    </MenuItem>
+                    {items}
+                </Menu>
+            </span>
             {question}
         </li>
     );

@@ -52,7 +52,7 @@ export function volatile<S, C>(from: Head = EMPTY): Replica<S, C> {
     };
 }
 
-const DISAGREE = "This device and the server disagree about your vault. Reload to try again.";
+const DISAGREE = "This device is out of sync. Reload the page.";
 
 export class Mirror<S, C> {
     private head: Head | null = null;
@@ -95,7 +95,7 @@ export class Mirror<S, C> {
                 await this.reset();
                 continue;
             }
-            if (page.more && page.items.length === 0) throw new Error("The server sent an empty page. Reload to try again.");
+            if (page.more && page.items.length === 0) throw new Error(DISAGREE, { cause: "empty page" });
             // No write: other tabs keep their heads.
             if (page.items.length === 0 && page.cursor === head.cursor) return;
             let next: Head | null;

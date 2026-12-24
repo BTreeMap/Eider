@@ -2,8 +2,8 @@ import { memo, useState, type FormEvent, type ReactNode } from "react";
 import { AtSign, KeyRound, Pencil } from "lucide-react";
 import { Button } from "#kit/Button.tsx";
 import { CopyIcon } from "#kit/Copy.tsx";
+import { InPlace } from "#kit/InPlace.tsx";
 import { Menu, MenuItem } from "#kit/Menu.tsx";
-import { Note } from "#kit/Note.tsx";
 import { Tile } from "#kit/Tile.tsx";
 import { signIn, username, type Account, type Username } from "../lib/vault.ts";
 import { ddg } from "../relay.ts";
@@ -51,24 +51,23 @@ const AccountRow = memo(function AccountRow({ vault, account: a, aliases, go }: 
     const { error, question, items } = useAccount(vault, a);
     const open = () => go({ page: "account", username: a.username });
     return (
-        <li>
-            <div className="row">
-                <Tile id={addressOf(a)} />
-                <button type="button" className="what" onClick={open}>
-                    <span className="cut">{addressOf(a)}</span>
-                    <span className="soft small">{countOf(aliases)}</span>
-                </button>
-                <span className="ends">
-                    <CopyIcon text={addressOf(a)} label={`Copy ${addressOf(a)}`} />
-                    <Menu label={`More for ${addressOf(a)}`}>
-                        <MenuItem icon={Pencil} onSelect={open}>
-                            Edit
-                        </MenuItem>
-                        {items}
-                    </Menu>
-                </span>
-            </div>
-            {error && <Note>{error}</Note>}
+        <li className="row">
+            <Tile id={addressOf(a)} />
+            <button type="button" className="what" onClick={open}>
+                <span className="cut">{addressOf(a)}</span>
+                <InPlace error={error}>
+                    <span className="soft">{countOf(aliases)}</span>
+                </InPlace>
+            </button>
+            <span className="ends">
+                <CopyIcon text={addressOf(a)} label={`Copy ${addressOf(a)}`} />
+                <Menu label={`More for ${addressOf(a)}`}>
+                    <MenuItem icon={Pencil} onSelect={open}>
+                        Edit
+                    </MenuItem>
+                    {items}
+                </Menu>
+            </span>
             {question}
         </li>
     );
@@ -81,12 +80,13 @@ function SignIn({ vault, snap, autoFocus, onDone }: { vault: Vault; snap: Snapsh
     const [step, setStep] = useState<Step>({ kind: "username" });
     const [input, setInput] = useState("");
     const [secret, setSecret] = useState("");
-    const { busy, error, run } = useAction();
+    const { busy, error, run, clear } = useAction();
     const name = username(input);
     const store = (fresh: Pick<Account, "username" | "token" | "email">) => vault.save(signIn(fresh));
     const to = (next: Step) => {
         setStep(next);
         setSecret("");
+        clear();
     };
 
     const submit = (e: FormEvent) => {
@@ -94,7 +94,8 @@ function SignIn({ vault, snap, autoFocus, onDone }: { vault: Vault; snap: Snapsh
         if (busy) return;
         void run(async () => {
             if (step.kind === "username") {
-                if (!name) return;
+                if (!input) return;
+                if (!name) throw new Error("Use only letters, numbers and underscores.");
                 await ddg.loginLink(name);
                 return to({ kind: "passphrase", username: name });
             }
@@ -112,52 +113,55 @@ function SignIn({ vault, snap, autoFocus, onDone }: { vault: Vault; snap: Snapsh
     };
 
     return (
-        <form className="group" onSubmit={submit}>
+        <form className="group" onSubmit={submit} onChange={clear}>
             <div className="field first">
                 {step.kind === "username" ? (
                     <>
                         <AtSign size={20} aria-hidden />
-                        <input
-                            key="username"
-                            aria-label="Duck address"
-                            placeholder="you"
-                            value={input}
-                            onChange={(e) => setInput(e.target.value.trim().replace(/@duck\.com$/i, ""))}
-                            aria-invalid={input !== "" && !name}
-                            autoFocus={autoFocus}
-                            autoComplete="off"
-                            autoCapitalize="none"
-                            autoCorrect="off"
-                            spellCheck={false}
-                        />
-                        <span className="soft">@duck.com</span>
+                        <InPlace key="username" error={error}>
+                            <span className="line">
+                                <input
+                                    aria-label="Duck address"
+                                    placeholder="username"
+                                    value={input}
+                                    onChange={(e) => setInput(e.target.value.trim().replace(/@duck\.com$/i, ""))}
+                                    aria-invalid={Boolean(error) || (input !== "" && !name)}
+                                    autoFocus={autoFocus}
+                                    autoComplete="off"
+                                    autoCapitalize="none"
+                                    autoCorrect="off"
+                                    spellCheck={false}
+                                />
+                                <span className="soft">@duck.com</span>
+                            </span>
+                        </InPlace>
                     </>
                 ) : (
                     <>
                         <KeyRound size={20} aria-hidden />
-                        <input
-                            key={step.kind}
-                            type={step.kind === "token" ? "password" : "text"}
-                            aria-label={step.kind === "token" ? "Access token" : "One-time passphrase"}
-                            placeholder={step.kind === "token" ? "Access token" : "Passphrase from your email"}
-                            value={secret}
-                            onChange={(e) => setSecret(e.target.value)}
-                            autoFocus
-                            autoComplete={step.kind === "token" ? "off" : "one-time-code"}
-                            autoCapitalize="none"
-                            spellCheck={false}
-                        />
+                        <InPlace key={step.kind} error={error}>
+                            <input
+                                type={step.kind === "token" ? "password" : "text"}
+                                aria-label={step.kind === "token" ? "Access token" : "One-time passphrase"}
+                                placeholder={step.kind === "token" ? "Access token" : "One-time passphrase"}
+                                value={secret}
+                                onChange={(e) => setSecret(e.target.value)}
+                                aria-invalid={Boolean(error)}
+                                autoFocus
+                                autoComplete={step.kind === "token" ? "off" : "one-time-code"}
+                                autoCapitalize="none"
+                                spellCheck={false}
+                            />
+                        </InPlace>
                     </>
                 )}
                 <Button type="submit" kind="main" busy={busy}>
                     Sign in
                 </Button>
             </div>
-            {input && !name && <Note>A Duck address has only letters, numbers and underscores.</Note>}
-            {error && <Note>{error}</Note>}
-            {step.kind === "passphrase" && <p className="soft">DuckDuckGo sent it to the inbox behind {step.username}@duck.com.</p>}
+            {step.kind === "passphrase" && <p className="soft">Check the inbox that {step.username}@duck.com forwards to.</p>}
             {name && (
-                <div className="line center">
+                <div className="line">
                     {step.kind === "username" ? (
                         <Button kind="quiet" onClick={() => to({ kind: "token", username: name })}>
                             Use access token

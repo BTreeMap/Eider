@@ -17,8 +17,8 @@ export function Write({ from, inbox }: { from: string; inbox: string | undefined
                 </a>
             </div>
             <p className="soft small">
-                The recipient sees only this alias. Send it from {inbox || "the inbox behind this Duck account"}
-                {via ? <> to <Slip text={via} what="address" /></> : "."}
+                Send from {inbox || "the inbox of this Duck account"}
+                {via && <> to <Slip text={via} what="address" /></>}. The recipient sees only this alias.
             </p>
         </section>
     );

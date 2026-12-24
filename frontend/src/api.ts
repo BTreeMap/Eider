@@ -29,21 +29,20 @@ export async function api<T>(method: "GET" | "POST", path: string, body?: unknow
 export function explain(e: unknown): string {
     if (e instanceof ApiError) {
         if (e.code === "upstream") {
-            if (e.upstream === 401) return "DuckDuckGo has signed this Duck account out. Sign in to it again.";
-            return e.upstream ? `DuckDuckGo answered with an error (${e.upstream}). Try again later.` : "The server cannot reach DuckDuckGo. Try again later.";
+            if (e.upstream === 401) return "This Duck account was signed out. Sign in again.";
+            return e.upstream ? `DuckDuckGo returned error ${e.upstream}.` : "The server cannot reach DuckDuckGo.";
         }
         const known: Record<string, string> = {
-            offline: "This browser cannot reach the server. Check your connection and try again.",
-            unauthorized: "Your vault is locked. Unlock it to continue.",
-            rate_limited: "Too many requests. Wait a minute and try again.",
-            ceremony: "The passkey prompt took too long. Try again.",
-            stale: "The clock on this device is more than 5 minutes off. Correct it and try again.",
-            conflict: "Your vault already has this passkey.",
-            wrong_account: "This passkey unlocks another vault. Choose one that belongs to this vault.",
-            last_passkey: "This is your only passkey. Add another one before you remove it.",
+            offline: "Eider did not respond.",
+            unauthorized: "Unlock your vault to continue.",
+            rate_limited: "Too many requests. Wait a minute.",
+            ceremony: "The passkey prompt timed out.",
+            stale: "This device's clock is wrong.",
+            conflict: "This passkey was already added.",
+            wrong_account: "This passkey is for another vault.",
+            last_passkey: "This is your only passkey. Add another before you remove it.",
         };
-        return known[e.code] ?? `The server refused this (${e.code}). Try again.`;
+        return known[e.code] ?? `The request failed (${e.code}).`;
     }
-    if (e instanceof DOMException && e.name === "NotAllowedError") return "The passkey prompt was closed or timed out. Try again.";
     return e instanceof Error ? e.message : String(e);
 }

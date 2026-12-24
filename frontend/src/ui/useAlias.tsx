@@ -11,14 +11,13 @@ import { useAction } from "./useAction.ts";
 
 // For row and page alike.
 export function useAlias(vault: Vault, a: Alias, account: Account | undefined) {
-    const { busy, error, run } = useAction();
+    const { error, run } = useAction();
     const [question, confirm] = useConfirm();
     const tile = <AliasTile alias={a} large />;
-    const save = (set: Partial<Pick<Alias, "label" | "notes" | "archived" | "active">>) => run(() => vault.save({ alias: a.address, set }));
 
     const archive = async () => {
         const ask = { tile, title: `Archive ${nameOf(a)}?`, body: "Email still arrives.", action: "Archive", onStop: () => setOn("archive", false) };
-        if (a.archived || !isOn("archive") || (await confirm(ask))) void save({ archived: !a.archived });
+        if (a.archived || !isOn("archive") || (await confirm(ask))) void run(() => vault.save({ alias: a.address, set: { archived: !a.archived } }));
     };
     // Deactivate stops mail, so asks. Reactivate undoes itself.
     const power = async () => {
@@ -42,5 +41,5 @@ export function useAlias(vault: Vault, a: Alias, account: Account | undefined) {
             </MenuItem>
         </>
     );
-    return { busy, error, question, save, items };
+    return { error, question, items };
 }

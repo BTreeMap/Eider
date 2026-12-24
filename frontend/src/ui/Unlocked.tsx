@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { AtSign, ChevronLeft, LoaderCircle, Lock, Plus, RefreshCw, Settings2, UserRound } from "lucide-react";
 import { Button, IconButton } from "#kit/Button.tsx";
-import { Note } from "#kit/Note.tsx";
+import { Unread } from "#kit/Unread.tsx";
 import { readAhead } from "#kit/useAnswer.ts";
+import { eider } from "../face.tsx";
 import { PASSKEYS } from "../passkeys.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { AccountPage } from "./AccountPage.tsx";
@@ -12,7 +13,7 @@ import { AliasPage } from "./AliasPage.tsx";
 import { Create } from "./Create.tsx";
 import { Settings } from "./Settings.tsx";
 import { useTrail } from "./useTrail.ts";
-import { TAB, type View } from "./view.ts";
+import { TAB, type Go, type View } from "./view.ts";
 
 const TABS = [
     { page: "create", name: "Create", icon: Plus, reads: [] },
@@ -52,20 +53,40 @@ export function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }
                 </span>
             </header>
             <main key={at}>
-                {snap.error && <Note>{snap.error}</Note>}
-                {view.page === "create" && <Create vault={vault} snap={snap} go={go} />}
-                {view.page === "aliases" && <Aliases vault={vault} snap={snap} view={view} go={go} amend={amend} />}
-                {view.page === "alias" && <AliasPage vault={vault} snap={snap} view={view} />}
-                {view.page === "accounts" && <Accounts vault={vault} snap={snap} view={view} go={go} />}
-                {view.page === "account" && <AccountPage vault={vault} snap={snap} view={view} />}
-                {view.page === "settings" && <Settings vault={vault} snap={snap} />}
+                {snap.known ? (
+                    <Screen vault={vault} snap={snap} view={view} go={go} amend={amend} />
+                ) : (
+                    <Unread face={eider} busy={!snap.error} onRetry={() => vault.retry()}>
+                        Your vault could not be loaded
+                    </Unread>
+                )}
             </main>
         </div>
     );
 }
 
+function Screen({ vault, snap, view, go, amend }: { vault: Vault; snap: Snapshot; view: View; go: Go; amend: Go }) {
+    return (
+        <>
+            {view.page === "create" && <Create vault={vault} snap={snap} go={go} />}
+            {view.page === "aliases" && <Aliases vault={vault} snap={snap} view={view} go={go} amend={amend} />}
+            {view.page === "alias" && <AliasPage vault={vault} snap={snap} view={view} />}
+            {view.page === "accounts" && <Accounts vault={vault} snap={snap} view={view} go={go} />}
+            {view.page === "account" && <AccountPage vault={vault} snap={snap} view={view} />}
+            {view.page === "settings" && <Settings vault={vault} snap={snap} />}
+        </>
+    );
+}
+
 function SyncStatus({ vault, snap }: { vault: Vault; snap: Snapshot }) {
+    if (!snap.known) return null;
+    if (snap.error) {
+        return (
+            <Button kind="quiet" icon={RefreshCw} title={snap.error} onClick={() => vault.retry()}>
+                {snap.pending ? "Not saved" : "Not synced"}
+            </Button>
+        );
+    }
     if (!snap.pending) return null;
-    if (snap.error) return <Button kind="quiet" icon={RefreshCw} onClick={() => vault.flush()}>Not saved</Button>;
     return <LoaderCircle size={20} className="soft slow" role="img" aria-label="Saving" />;
 }

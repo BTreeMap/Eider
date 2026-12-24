@@ -18,6 +18,7 @@ export interface Snapshot {
     accounts: ReadonlyMap<Username, Account>; // in join order
     aliases: readonly Alias[]; // newest first
     counts: ReadonlyMap<Username, number>; // aliases per account
+    known: boolean; // else server's rows never arrived
     pending: number;
     error: string | null;
 }
@@ -41,7 +42,7 @@ export class Vault {
     private error: string | null = null;
     private flushing: Promise<void> = Promise.resolve();
     private listeners = new Set<() => void>();
-    private snapshot: Snapshot = { ...this.state, pending: 0, error: null };
+    private snapshot: Snapshot = { ...this.state, known: false, pending: 0, error: null };
     // Fails only if session is over: then lock.
     opened: Promise<void> = Promise.resolve();
 
@@ -138,8 +139,16 @@ export class Vault {
         return this.flushing;
     }
 
+    // User asks after a failure: reads too.
+    retry(): Promise<void> {
+        this.error = null;
+        this.emit();
+        this.flushing = this.flushing.then(() => this.drain(true)).catch((e) => this.fail(e));
+        return this.flushing;
+    }
+
     // In order. Row leaves outbox once server has it.
-    private async drain() {
+    private async drain(read = false) {
         const entries = await idb.outbox.entries(this.db);
         for (const [key, body] of this.outbox) if (!entries.has(key)) this.posted(key, body); // other tab sent it
         for (const [key, row] of entries) {
@@ -149,7 +158,7 @@ export class Vault {
             this.error = null;
             this.emit();
         }
-        if (entries.size) await this.sync();
+        if (read || entries.size) await this.sync();
     }
 
     // Sent comes before outbox in view: moving first save over changes nothing.
@@ -183,7 +192,7 @@ export class Vault {
     private emit() {
         if (this.stale) this.state = this.base.view([...this.sent, ...this.outbox.values()]);
         this.stale = false;
-        this.snapshot = { ...this.state, pending: this.outbox.size, error: this.error };
+        this.snapshot = { ...this.state, known: this.mirror.isKnown, pending: this.outbox.size, error: this.error };
         for (const l of this.listeners) l();
     }
 }

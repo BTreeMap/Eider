@@ -140,13 +140,13 @@ test("a cursor rejected twice in one sync fails it", async () => {
             if (c !== null) server.rotate();
             return server.page(c);
         }),
-        /disagree/,
+        /out of sync/,
     );
 });
 
 test("an empty page that is not the last is rejected", async () => {
     const mirror = new Mirror(new MemReplica(), blind);
-    await assert.rejects(mirror.sync(async () => ({ items: [], cursor: "0", more: true })), /empty page/);
+    await assert.rejects(mirror.sync(async () => ({ items: [], cursor: "0", more: true })), { cause: "empty page" });
 });
 
 test("a device that keeps no copy downloads everything on each load", async () => {

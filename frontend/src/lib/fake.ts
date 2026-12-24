@@ -160,7 +160,7 @@ export async function randomSchedules(seeds: number, replicas: (seed: number) =>
         })();
         const runs = tabs.map(async (_, i) => {
             for (let round = 0; round < 4; round++) {
-                await tabs[i].sync().catch((e: Error) => assert.match(e.message, /disagree/));
+                await tabs[i].sync().catch((e: Error) => assert.ok(/out of sync/.test(e.message) && e.cause !== "empty page", e.message));
                 await delay();
             }
         });
