@@ -14,8 +14,10 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 use crate::db::credentials::Active;
 use crate::token::{MacKey, now_ms};
 
-// Browser's prompt and server's token end together.
-pub const CEREMONY_TTL: Duration = Duration::from_secs(30);
+// WebAuthn's default. Chrome keeps prompt open for 3 minutes at least.
+pub const PROMPT: Duration = Duration::from_secs(5 * 60);
+// New passkey can take two prompts.
+pub const CEREMONY_TTL: Duration = Duration::from_secs(2 * 5 * 60);
 pub const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 const FRESH_MS: u64 = 120_000;
 pub const FRESH_TTL: Duration = Duration::from_millis(FRESH_MS);
@@ -95,7 +97,7 @@ pub const fn fresh_at(iat: u64, now: u64) -> bool {
 pub fn webauthn(rp_id: &str, origin: &Url) -> Result<Webauthn> {
     Ok(WebauthnBuilder::new(rp_id, origin)?
         .rp_name("Eider")
-        .timeout(CEREMONY_TTL)
+        .timeout(PROMPT)
         .build()?)
 }
 

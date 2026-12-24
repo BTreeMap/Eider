@@ -21,7 +21,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use eider::app::{App, relay_limiter};
-use eider::auth::{CEREMONY_TTL, FRESH_TTL, Invite, UserId, session_for_tests, webauthn};
+use eider::auth::{FRESH_TTL, Invite, PROMPT, UserId, session_for_tests, webauthn};
 use eider::ddg::Ddg;
 use eider::keys::Keys;
 use eider::token::now_ms;
@@ -509,7 +509,7 @@ async fn auth_boundaries() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert!(body["options"]["publicKey"]["challenge"].is_string());
-    let prompt = json!(CEREMONY_TTL.as_millis() as u64);
+    let prompt = json!(PROMPT.as_millis() as u64);
     assert_eq!(body["options"]["publicKey"]["timeout"], prompt);
     assert!(body["ceremony"].is_string());
 

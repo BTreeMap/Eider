@@ -61,7 +61,7 @@ Ranked; earlier wins on conflict. Every rule below serves one.
 
 - Ceremonies, sessions, cursors, invites = signed tokens (`token.rs`): base64url(json ‖ 16-byte keyed BLAKE3 MAC), one key per purpose, optional expiry.
 - Session issued only right after passkey assertion, never refreshed; carries `iat`; cookie HttpOnly, SameSite=Strict, 30 days. Counts only while its user has active passkey: `Session` checks per request (`signed_in`); item routes take `SessionCookie` and their one statement checks (`items::page`, `items::append`), so page and save = one query each.
-- Add or revoke passkey needs session younger than `FRESH_TTL` (2 min, `FreshSession`). Reauth = ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps current session. One active passkey always remains. Prompt and ceremony token share `CEREMONY_TTL` (30 s).
+- Add or revoke passkey needs session younger than `FRESH_TTL` (2 min, `FreshSession`). Reauth = ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps current session. One active passkey always remains. Browser's prompt = `PROMPT` (5 min), ceremony token = `CEREMONY_TTL` (10 min): new passkey can take two prompts.
 - Registration ceremony carries `Enroll`: new user (invite) or added passkey. Added passkey inserted only while user still has active passkey (`credentials::insert`).
 - Signature counters irrelevant (synced passkeys report 0). Never store, never check.
 - No users table: user = `user_id` on credential rows. Each invite use mints new user; invite reusable until expiry.
