@@ -48,7 +48,7 @@ export type Patch = { account: Username; set: Partial<AccountFields> } | { alias
 
 // Server sees sealed row only. `label` = site, or note of an account.
 export const overlong = (p: Patch): string | undefined =>
-    "account" in p ? tooLong("The note", p.set.label ?? "", SIZE.line) : (tooLong("The site", p.set.label ?? "", SIZE.line) ?? tooLong("The note", p.set.notes ?? "", SIZE.note));
+    "account" in p ? tooLong(p.set.label ?? "", SIZE.line) : (tooLong(p.set.label ?? "", SIZE.line) ?? tooLong(p.set.notes ?? "", SIZE.note));
 
 // `active` = DuckDuckGo's last answer. Null: not on this account.
 export const statusText = (active: boolean | null) => (active === null ? "Not on account" : active ? "Active" : "Inactive");

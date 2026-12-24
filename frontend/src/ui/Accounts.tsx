@@ -95,7 +95,7 @@ function SignIn({ vault, snap, autoFocus, onDone }: { vault: Vault; snap: Snapsh
         void run(async () => {
             if (step.kind === "username") {
                 if (!input) return;
-                if (!name) throw new Error("Use only letters, numbers and underscores.");
+                if (!name) throw new Error("Letters and numbers only");
                 await ddg.loginLink(name);
                 return to({ kind: "passphrase", username: name });
             }

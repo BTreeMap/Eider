@@ -52,7 +52,7 @@ export function volatile<S, C>(from: Head = EMPTY): Replica<S, C> {
     };
 }
 
-const DISAGREE = "This device is out of sync. Reload the page.";
+const DISAGREE = "Out of sync. Reload the page.";
 
 export class Mirror<S, C> {
     private head: Head | null = null;

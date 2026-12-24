@@ -24,7 +24,7 @@ export function useAlias(vault: Vault, a: Alias, account: Account | undefined) {
         const ask = { tile, title: `Deactivate ${nameOf(a)}?`, body: "Email to this alias stops arriving.", action: "Deactivate" };
         if (a.active && !(await confirm(ask))) return;
         void run(async () => {
-            if (!account) throw new Error(`Sign in to ${a.account}@duck.com first.`);
+            if (!account) throw new Error(`Sign in to ${a.account} first`);
             await vault.save({ alias: a.address, set: { active: await ddg.setActive(account.token, a.address, !a.active) } });
         });
     };

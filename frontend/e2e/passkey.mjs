@@ -104,7 +104,7 @@ await synced();
 // Chrome takes "my bank" as host, site check must not.
 await field("Site").fill("my bank");
 await press("Create");
-await page.getByText("Enter a domain, like github.com.").waitFor();
+await page.getByText("Not a web address").waitFor();
 await field("Site").fill("");
 await reopened();
 step("account saved and synced; a site Chrome would accept as a host is still refused");

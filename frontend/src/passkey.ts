@@ -7,14 +7,14 @@ export interface Ceremony {
     prf: ArrayBuffer;
 }
 
-const NO_PRF = "This provider does not support WebAuthn PRF. Use another.";
+const NO_PRF = "Provider lacks WebAuthn PRF";
 
 // `closed`: by person or timeout, who knows it. Else browser never showed prompt.
 export class NoAnswer extends Error {
     readonly closed: boolean;
 
     constructor(closed: boolean) {
-        super("The browser did not show the passkey prompt.");
+        super("No passkey prompt");
         this.closed = closed;
     }
 }
@@ -50,7 +50,7 @@ export async function create(options: Json): Promise<Ceremony> {
             },
         }),
     );
-    if (!cred) throw new Error("No passkey was created.");
+    if (!cred) throw new Error("No passkey created");
     let prf = prfOutput(cred);
     if (!prf) {
         if (!cred.getClientExtensionResults().prf?.enabled) throw new Error(NO_PRF);
@@ -84,7 +84,7 @@ export async function get(options: Json): Promise<Ceremony> {
             },
         }),
     );
-    if (!cred) throw new Error("No passkey was chosen.");
+    if (!cred) throw new Error("No passkey chosen");
     const prf = prfOutput(cred);
     if (!prf) throw new Error(NO_PRF);
     return { credential: assertion(cred), prf };

@@ -140,7 +140,7 @@ test("a cursor rejected twice in one sync fails it", async () => {
             if (c !== null) server.rotate();
             return server.page(c);
         }),
-        /out of sync/,
+        /Out of sync/,
     );
 });
 

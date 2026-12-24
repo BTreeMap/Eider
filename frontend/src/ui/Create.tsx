@@ -55,7 +55,7 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
     const check = () => {
         if (site === null) throw new Error(NOT_WEB_ADDRESS);
         // DuckDuckGo cannot take an alias back
-        const problem = tooLong("The site", site, SIZE.line);
+        const problem = tooLong(site, SIZE.line);
         if (problem) throw new Error(problem);
         return site;
     };
@@ -66,7 +66,7 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
             const site = check();
             const raw = await ddg.generate(account.token);
             const fresh = address(raw);
-            if (!fresh) throw new Error(`DuckDuckGo sent an unexpected address: ${raw}`);
+            if (!fresh) throw new Error(`Unexpected alias: ${raw}`);
             await vault.save({ alias: fresh, set: { account: account.username, created: Date.now(), label: site, active: true } });
             if (!pinned) remember(memory, account.username);
             setMine(noteRecent(vault.keys.userId, fresh));

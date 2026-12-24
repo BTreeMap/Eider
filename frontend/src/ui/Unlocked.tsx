@@ -57,7 +57,7 @@ export function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }
                     <Screen vault={vault} snap={snap} view={view} go={go} amend={amend} />
                 ) : (
                     <Unread face={eider} busy={!snap.error} onRetry={() => vault.retry()}>
-                        Your vault could not be loaded
+                        Could not load your vault
                     </Unread>
                 )}
             </main>
