@@ -12,15 +12,14 @@ import { useAction } from "./useAction.ts";
 export function useAccount(vault: Vault, a: Account) {
     const { error, run } = useAction();
     const [question, confirm] = useConfirm();
-    const save = (set: Partial<Pick<Account, "label" | "archived">>) => run(() => vault.save({ account: a.username, set }));
     const archive = async () => {
         const ask = { tile: <Tile id={addressOf(a)} large />, title: `Archive ${addressOf(a)}?`, body: "Its aliases stay in your list, and email still arrives.", action: "Archive", onStop: () => setOn("archive", false) };
-        if (a.archived || !isOn("archive") || (await confirm(ask))) void save({ archived: !a.archived });
+        if (a.archived || !isOn("archive") || (await confirm(ask))) void run(() => vault.save({ account: a.username, set: { archived: !a.archived } }));
     };
     const items = (
         <MenuItem icon={a.archived ? ArchiveRestore : Archive} onSelect={archive}>
             {a.archived ? "Unarchive" : "Archive"}
         </MenuItem>
     );
-    return { error, question, save, items };
+    return { error, question, items };
 }

@@ -1,3 +1,4 @@
+import { Invalid } from "#kit/invalid.ts";
 import { SIZE, tooLong } from "#kit/sizes.ts";
 import { api, ApiError } from "./api.ts";
 import { decode, encode } from "./lib/b64.ts";
@@ -51,7 +52,7 @@ async function enroll(start: Options, dek: CryptoKey): Promise<Keys> {
 
 export async function register(invite: string): Promise<Keys> {
     const start = await api<Options>("POST", "/register/start", { invite: invite.trim() }).catch((e) => {
-        throw e instanceof ApiError && e.code === "unauthorized" ? new Error("This invite is not valid or has expired. Ask whoever runs this server for a new one.") : e;
+        throw e instanceof ApiError && e.code === "unauthorized" ? new Invalid("invite", "Invalid or expired") : e;
     });
     return enroll(start, await newDek());
 }
@@ -77,7 +78,7 @@ export const revokePasskey = (keys: Keys, id: string) =>
     fresh(keys.userId, () => api<void>("POST", `/credentials/${id}/revoke`));
 
 export async function renamePasskey(id: string, label: string): Promise<void> {
-    const problem = tooLong("The name", label, SIZE.name);
+    const problem = tooLong(label, SIZE.name);
     if (problem) throw new Error(problem);
     await api<void>("POST", `/credentials/${id}/rename`, { label });
 }

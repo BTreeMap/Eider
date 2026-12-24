@@ -36,7 +36,9 @@ export const ddg = {
     loginLink: (username: string) => api<void>("POST", "/ddg/loginlink", { username }),
 
     async login(username: string, otp: string): Promise<DdgAccount> {
-        const { body, sealed } = await call<{ sealed: string }>("login", { otp }, { username });
+        const { body, sealed } = await call<{ sealed: string }>("login", { otp }, { username }).catch((e: unknown) => {
+            throw e instanceof ApiError && e.isRefused ? new Error("Invalid or expired") : e;
+        });
         return (await openReply(sealed.reply, body.sealed)) as DdgAccount;
     },
 

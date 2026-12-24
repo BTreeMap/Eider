@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Fingerprint, Ticket } from "lucide-react";
 import { Button } from "#kit/Button.tsx";
 import { Gate } from "#kit/Gate.tsx";
+import { InPlace } from "#kit/InPlace.tsx";
 import { Note } from "#kit/Note.tsx";
 import { eider } from "../face.tsx";
+import { NoAnswer } from "../passkey.ts";
 import * as session from "../session.ts";
 import type { Keys } from "../vault.ts";
 import { useAction } from "./useAction.ts";
@@ -11,7 +13,8 @@ import { useAction } from "./useAction.ts";
 export function Locked({ onUnlock, auto, children }: { onUnlock: (keys: Keys) => Promise<void>; auto: boolean; children?: ReactNode }) {
     const [creating, setCreating] = useState(false);
     const [invite, setInvite] = useState("");
-    const { busy, error, run } = useAction();
+    const { busy, error, errorAt, run, clear } = useAction();
+    const badInvite = errorAt("invite");
     const started = useRef(false);
 
     // Dismissed prompt, or browser that wants tap first: button stays, no error.
@@ -23,7 +26,7 @@ export function Locked({ onUnlock, auto, children }: { onUnlock: (keys: Keys) =>
                 try {
                     await onUnlock(await session.signIn());
                 } catch (e) {
-                    if (!(e instanceof DOMException && e.name === "NotAllowedError")) throw e;
+                    if (!(e instanceof NoAnswer)) throw e;
                 }
             });
         };
@@ -46,9 +49,24 @@ export function Locked({ onUnlock, auto, children }: { onUnlock: (keys: Keys) =>
                 <>
                     <label className="field">
                         <Ticket size={20} aria-hidden />
-                        <input aria-label="Invite" placeholder="Invite" autoFocus autoComplete="off" autoCapitalize="none" spellCheck={false} value={invite} onChange={(e) => setInvite(e.target.value)} />
+                        <InPlace error={badInvite}>
+                            <input
+                                aria-label="Invite"
+                                placeholder="Invite"
+                                autoFocus
+                                autoComplete="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                aria-invalid={Boolean(badInvite)}
+                                value={invite}
+                                onChange={(e) => {
+                                    clear();
+                                    setInvite(e.target.value);
+                                }}
+                            />
+                        </InPlace>
                     </label>
-                    <p className="soft">Only your passkeys can open this vault. If you lose them all, nobody can.</p>
+                    <p className="soft">If you lose all your passkeys, this vault cannot be recovered.</p>
                 </>
             )}
             <Button kind="main" icon={Fingerprint} busy={busy} disabled={creating && !invite.trim()} onClick={() => run(async () => onUnlock(await (creating ? session.register(invite) : session.signIn())))}>

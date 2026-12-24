@@ -4,8 +4,8 @@ import { Empty } from "#kit/Animal.tsx";
 import { Button } from "#kit/Button.tsx";
 import { Choice } from "#kit/Choice.tsx";
 import { CopyButton } from "#kit/Copy.tsx";
+import { InPlace } from "#kit/InPlace.tsx";
 import { Made } from "#kit/Made.tsx";
-import { Note } from "#kit/Note.tsx";
 import { SIZE, tooLong } from "#kit/sizes.ts";
 import { Tile } from "#kit/Tile.tsx";
 import { eider } from "../face.tsx";
@@ -25,23 +25,21 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
     const [pinned] = useState(() => recall(`pin.${vault.keys.userId}`));
     const [picked, setPicked] = useState(() => pinned ?? recall(memory));
     const [label, setLabel] = useState("");
-    // On blur or Create, never while typing.
     const [strict] = useState(() => isOn("sites"));
-    const [checked, setChecked] = useState(false);
     const site = strict ? webAddress(label) : label.trim();
     const [made, setMade] = useState<{ address: Address; site: string } | null>(null);
     const [mine, setMine] = useState(() => recent(vault.keys.userId));
-    const { busy, error, run } = useAction();
+    const { busy, error, run, clear } = useAction();
     const account = accounts.find((a) => a.username === picked) ?? accounts[0];
 
     if (!account) {
         const allArchived = snap.accounts.size > 0;
         return (
             <section className="group">
-                <Empty face={eider}>{allArchived ? "All your Duck accounts are archived" : "No Duck account yet"}</Empty>
+                <Empty face={eider}>{allArchived ? "All Duck accounts are archived" : "No Duck accounts yet"}</Empty>
                 <div className="line center">
                     <Button kind="main" onClick={() => go(allArchived ? { page: "accounts", archived: true } : { page: "accounts", adding: true })}>
-                        {allArchived ? "Show accounts" : "Sign in to one"}
+                        {allArchived ? "Show accounts" : "Add account"}
                     </Button>
                 </div>
             </section>
@@ -53,23 +51,27 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
         return a && !a.archived && a.address !== made?.address ? [a] : [];
     });
 
+    // On blur or Create, never while typing.
+    const check = () => {
+        if (site === null) throw new Error(NOT_WEB_ADDRESS);
+        // DuckDuckGo cannot take an alias back
+        const problem = tooLong(site, SIZE.line);
+        if (problem) throw new Error(problem);
+        return site;
+    };
     const create = (e: FormEvent) => {
         e.preventDefault();
         if (busy) return;
         void run(async () => {
-            if (site === null) return setChecked(true);
-            // DuckDuckGo cannot take an alias back
-            const problem = tooLong("The site", site, SIZE.line);
-            if (problem) throw new Error(problem);
+            const site = check();
             const raw = await ddg.generate(account.token);
             const fresh = address(raw);
-            if (!fresh) throw new Error(`DuckDuckGo sent an unexpected address: ${raw}`);
+            if (!fresh) throw new Error(`Unexpected alias: ${raw}`);
             await vault.save({ alias: fresh, set: { account: account.username, created: Date.now(), label: site, active: true } });
             if (!pinned) remember(memory, account.username);
             setMine(noteRecent(vault.keys.userId, fresh));
             setMade({ address: fresh, site });
             setLabel("");
-            setChecked(false);
         });
     };
 
@@ -82,28 +84,28 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
                     </CopyButton>
                 </Made>
             ) : (
-                <form className="group" onSubmit={create}>
+                <form className="group" onSubmit={create} onChange={clear}>
                     <div className="field first">
                         <Globe size={20} aria-hidden />
-                        <input
-                            aria-label="Site"
-                            placeholder="Which site is it for?"
-                            value={label}
-                            onChange={(e) => setLabel(e.target.value)}
-                            onBlur={() => {
-                                setChecked(true);
-                                if (site) setLabel(site);
-                            }}
-                            aria-invalid={checked && site === null}
-                            autoCapitalize={strict ? "none" : undefined}
-                            spellCheck={strict ? false : undefined}
-                        />
+                        <InPlace error={error}>
+                            <input
+                                aria-label="Site"
+                                placeholder="Site"
+                                value={label}
+                                onChange={(e) => setLabel(e.target.value)}
+                                onBlur={() => {
+                                    if (site) setLabel(site);
+                                    else if (site === null) void run(async () => void check());
+                                }}
+                                aria-invalid={Boolean(error)}
+                                autoCapitalize={strict ? "none" : undefined}
+                                spellCheck={strict ? false : undefined}
+                            />
+                        </InPlace>
                         <Button type="submit" kind="main" busy={busy}>
                             Create
                         </Button>
                     </div>
-                    {checked && site === null && <Note>{NOT_WEB_ADDRESS}</Note>}
-                    {error && <Note>{error}</Note>}
                     {accounts.length > 1 && (
                         <div>
                             <Choice

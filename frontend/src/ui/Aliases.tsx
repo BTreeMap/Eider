@@ -38,7 +38,7 @@ export function Aliases({ vault, snap, view, go, amend }: { vault: Vault; snap: 
     const rows = searching ? [...live, ...tucked] : live;
     return (
         <section className="group">
-            <label className="field">
+            <label className="field first">
                 <Search size={20} aria-hidden />
                 <input type="search" aria-label="Search aliases" placeholder="Search" value={query} onChange={(e) => amend({ ...view, query: e.target.value, shown: STEP })} />
             </label>

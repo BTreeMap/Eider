@@ -1,11 +1,12 @@
 import { CopyButton } from "#kit/Copy.tsx";
+import { InPlace } from "#kit/InPlace.tsx";
 import { Menu } from "#kit/Menu.tsx";
-import { Note } from "#kit/Note.tsx";
 import { Tile } from "#kit/Tile.tsx";
 import type { Account } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { addressOf, countOf } from "./names.ts";
 import { useAccount } from "./useAccount.tsx";
+import { useAction } from "./useAction.ts";
 import { useSynced } from "./useSynced.ts";
 import type { View } from "./view.ts";
 
@@ -16,7 +17,8 @@ export function AccountPage({ vault, snap, view }: { vault: Vault; snap: Snapsho
 
 // DuckDuckGo fixes address: no rename.
 function Loaded({ vault, account: a, aliases }: { vault: Vault; account: Account; aliases: number }) {
-    const { error, question, save, items } = useAccount(vault, a);
+    const { error, question, items } = useAccount(vault, a);
+    const saving = useAction();
     const notes = useSynced<HTMLTextAreaElement>(a.label);
     return (
         <>
@@ -26,7 +28,9 @@ function Loaded({ vault, account: a, aliases }: { vault: Vault; account: Account
                         <Tile id={addressOf(a)} large />
                         <div className="grow">
                             <h1 className="cut">{addressOf(a)}</h1>
-                            <p className="soft">{countOf(aliases)}</p>
+                            <InPlace error={error}>
+                                <span className="soft">{countOf(aliases)}</span>
+                            </InPlace>
                         </div>
                     </div>
                     <div className="line">
@@ -34,7 +38,6 @@ function Loaded({ vault, account: a, aliases }: { vault: Vault; account: Account
                         <Menu ring>{items}</Menu>
                     </div>
                 </div>
-                {error && <Note>{error}</Note>}
                 {question}
             </section>
             <section className="paper facts">
@@ -48,7 +51,17 @@ function Loaded({ vault, account: a, aliases }: { vault: Vault; account: Account
                 )}
                 <label>
                     <span>Notes</span>
-                    <textarea ref={notes} aria-label="Notes" rows={2} defaultValue={a.label} onBlur={(e) => e.target.value !== a.label && save({ label: e.target.value })} />
+                    <InPlace error={saving.error}>
+                        <textarea
+                            ref={notes}
+                            aria-label="Notes"
+                            rows={2}
+                            defaultValue={a.label}
+                            aria-invalid={Boolean(saving.error)}
+                            onChange={saving.clear}
+                            onBlur={({ target: { value } }) => value !== a.label && saving.run(() => vault.save({ account: a.username, set: { label: value } }))}
+                        />
+                    </InPlace>
                 </label>
             </section>
         </>

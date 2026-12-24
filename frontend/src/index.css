@@ -51,7 +51,7 @@
     min-height: 60px;
     text-align: left;
 
-    > .grow { overflow-wrap: anywhere; }
+    > .grow { font-weight: 500; overflow-wrap: anywhere; }
 }
 
 .switch {
@@ -70,8 +70,4 @@
 }
 
 .gate > .field { width: min(100%, 280px); }
-.gate > p { max-width: 300px; }
-
-@keyframes appear {
-    from { opacity: 0; }
-}
+.gate > p { max-width: 320px; }

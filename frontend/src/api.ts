@@ -9,6 +9,11 @@ export class ApiError extends Error {
         this.code = code;
         this.upstream = upstream;
     }
+
+    // DuckDuckGo turned down what was sent. 429 is about how often.
+    get isRefused(): boolean {
+        return this.upstream !== undefined && this.upstream >= 400 && this.upstream < 500 && this.upstream !== 429;
+    }
 }
 
 export async function api<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
@@ -22,28 +27,33 @@ export async function api<T>(method: "GET" | "POST", path: string, body?: unknow
     });
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, data.error ?? "network", data.upstream_status);
+    if (!res.ok) throw new ApiError(res.status, data.error ?? (res.status < 500 ? "network" : "offline"), data.upstream_status);
     return data as T;
 }
 
 export function explain(e: unknown): string {
     if (e instanceof ApiError) {
         if (e.code === "upstream") {
-            if (e.upstream === 401) return "DuckDuckGo has signed this Duck account out. Sign in to it again.";
-            return e.upstream ? `DuckDuckGo answered with an error (${e.upstream}). Try again later.` : "The server cannot reach DuckDuckGo. Try again later.";
+            if (e.upstream === 401) return "Duck account signed out";
+            if (e.upstream === 429) return "Try again later";
+            return e.isRefused ? "Refused by DuckDuckGo" : "DuckDuckGo unavailable";
         }
         const known: Record<string, string> = {
-            offline: "This browser cannot reach the server. Check your connection and try again.",
-            unauthorized: "Your vault is locked. Unlock it to continue.",
-            rate_limited: "Too many requests. Wait a minute and try again.",
-            ceremony: "The passkey prompt took too long. Try again.",
-            stale: "The clock on this device is more than 5 minutes off. Correct it and try again.",
-            conflict: "Your vault already has this passkey.",
-            wrong_account: "This passkey unlocks another vault. Choose one that belongs to this vault.",
-            last_passkey: "This is your only passkey. Add another one before you remove it.",
+            offline: "No response",
+            unauthorized: "Your session has ended",
+            rate_limited: "Try again in a minute",
+            ceremony: "Passkey prompt timed out",
+            stale: "Device clock is wrong",
+            conflict: "Passkey already added",
+            wrong_account: "Passkey for another vault",
+            last_passkey: "Add another passkey first",
         };
-        return known[e.code] ?? `The server refused this (${e.code}). Try again.`;
+        return known[e.code] ?? "Request failed";
     }
-    if (e instanceof DOMException && e.name === "NotAllowedError") return "The passkey prompt was closed or timed out. Try again.";
+    if (e instanceof DOMException) {
+        if (e.name === "InvalidStateError") return "Provider already in use";
+        console.error(e);
+        return "Browser error";
+    }
     return e instanceof Error ? e.message : String(e);
 }

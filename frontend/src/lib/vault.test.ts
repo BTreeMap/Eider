@@ -205,9 +205,9 @@ test("the largest row the UI can save fits the server's 32 KiB cap", async () =>
 
 test("a longer one names the field", () => {
     const [account, alias] = [username("me")!, address("quiet-lake-heron")!];
-    assert.equal(overlong({ account, set: { label: "a".repeat(257) } }), "The note is 1 character too long.");
-    assert.equal(overlong({ alias, set: { label: "a".repeat(258) } }), "The site is 2 characters too long.");
-    assert.equal(overlong({ alias, set: { notes: "a".repeat(4099) } }), "The note is 3 characters too long.");
+    assert.equal(overlong({ account, set: { label: "a".repeat(257) } }), "1 character too long");
+    assert.equal(overlong({ alias, set: { label: "a".repeat(258) } }), "2 characters too long");
+    assert.equal(overlong({ alias, set: { notes: "a".repeat(4099) } }), "3 characters too long");
 });
 
 test("an unchanged item keeps its display object across views", () => {
