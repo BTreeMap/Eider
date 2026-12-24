@@ -31,8 +31,6 @@ export function Settings({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     );
 }
 
-const MAX_LABEL = 64; // `MAX_LABEL_LEN` in src/api/auth.rs
-
 const iconOf = (label: string) => (/ios|iphone|ipad|android|phone/i.test(label) ? Smartphone : /mac|windows|linux|laptop|desktop/i.test(label) ? Laptop : KeyRound);
 
 function Passkeys({ vault }: { vault: Vault }) {
@@ -108,7 +106,6 @@ function Name({ label, onDone }: { label: string; onDone: (to: string) => void }
         <input
             ref={field}
             aria-label={`Name of passkey ${label}`}
-            maxLength={MAX_LABEL}
             defaultValue={label}
             onBlur={(e) => onDone(e.target.value)}
             onKeyDown={(e) => {

@@ -4,7 +4,7 @@ import { clearRecent } from "./local.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { itemAad, openItem, sealItem } from "./lib/crypto.ts";
 import { CursorRejected, Mirror, volatile, type Page } from "./lib/sync.ts";
-import { Folded, iv, parsePatch, type Account, type Alias, type Log, type Patch, type Row, type State, type Username } from "./lib/vault.ts";
+import { Folded, iv, overlong, parsePatch, type Account, type Alias, type Log, type Patch, type Row, type State, type Username } from "./lib/vault.ts";
 
 export interface Keys {
     userId: string;
@@ -123,6 +123,8 @@ export class Vault {
 
     // Changed fields only.
     async save(patch: Patch): Promise<void> {
+        const problem = overlong(patch);
+        if (problem) throw new Error(problem);
         const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId), JSON.stringify(patch));
         const key = await idb.outbox.add(this.db, { ciphertext: encode(ct) });
         this.outbox.set(key, patch);
