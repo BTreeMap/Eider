@@ -77,4 +77,4 @@ A device stays unlocked until you lock it, for 30 days at most, and anyone who c
 
 Inspired by [whatk233/ddg-email-panel](https://github.com/whatk233/ddg-email-panel). Not affiliated with DuckDuckGo, whose email API is unofficial and may change without notice.
 
-MIT licensed. Eider has three siblings: [Lynx](https://github.com/BTreeMap/Lynx) shortens links, [Serval](https://github.com/BTreeMap/Serval) serves text from stable URLs, and [Nuthatch](https://github.com/BTreeMap/Nuthatch) is a server for the Bitwarden apps.
+MIT licensed.
