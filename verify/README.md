@@ -76,6 +76,7 @@ The proofs hold only as far as these assumptions do.
 - The libraries implement them correctly: webauthn-rs, hpke and blake3 on the server, WebCrypto and @hpke/core in the browser.
 - The browser, the JavaScript it runs and the authenticators are honest, and the device keeps browser storage private. With Stay unlocked on, the vault key and a readable copy of the list wait there between visits.
 - PostgreSQL provides the statement snapshots and row locks the models assume, releases a transaction's advisory lock only once its commit is visible, and draws seq values in order (the sequence keeps CACHE 1). An IndexedDB transaction is atomic.
+- The checkers report correctly: ProVerif, Kani, and TLC in the build named under Running.
 - TLC checks small instances: two tabs and five rows for sync, five revokes and five passkeys for revocation. These sizes reach every failure the broken variants show, but they are not a proof for every size.
 
 ## Not covered
@@ -94,4 +95,4 @@ The proofs hold only as far as these assumptions do.
 PROVERIF=/path/to/proverif TLA2TOOLS=/path/to/tla2tools.jar verify/run.sh
 ```
 
-The script needs ProVerif 2.05, tla2tools 1.8.0 with Java, and Kani (`cargo install --locked kani-verifier && cargo kani setup`). It runs four parts, `sync`, `revoke`, `proverif` and `kani`; name some to run only those, as in `verify/run.sh sync revoke proverif`. Every TLA+ and ProVerif model also runs in a broken variant that must fail, so a model that silently stops proving anything fails the run. CI runs each part as its own job on every pull request and every push to main.
+The script needs ProVerif 2.05, tla2tools 1.8.0 in build 2026.12.24.201134 with Java, and Kani (`cargo install --locked kani-verifier && cargo kani setup`). It runs four parts, `sync`, `revoke`, `proverif` and `kani`; name some to run only those, as in `verify/run.sh sync revoke proverif`. Every TLA+ and ProVerif model also runs in a broken variant that must fail, so a model that silently stops proving anything fails the run. CI runs each part as its own job on every pull request and every push to main. It downloads that tla2tools build from a copy this project hosts and checks its SHA-256, because upstream replaces the file at its release address whenever its main branch changes.
