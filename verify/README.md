@@ -76,6 +76,7 @@ The proofs hold only as far as these assumptions do.
 - The libraries implement them correctly: webauthn-rs, hpke and blake3 on the server, WebCrypto and @hpke/core in the browser.
 - The browser, the JavaScript it runs and the authenticators are honest, and the device keeps browser storage private. With Stay unlocked on, the vault key and a readable copy of the list wait there between visits.
 - PostgreSQL provides the statement snapshots and row locks the models assume, releases a transaction's advisory lock only once its commit is visible, and draws seq values in order (the sequence keeps CACHE 1). An IndexedDB transaction is atomic.
+- The checkers report correctly: ProVerif, Kani, and TLC in the build named under Running.
 - TLC checks small instances: two tabs and five rows for sync, five revokes and five passkeys for revocation. These sizes reach every failure the broken variants show, but they are not a proof for every size.
 
 ## Not covered
