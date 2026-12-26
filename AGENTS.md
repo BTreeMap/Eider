@@ -216,7 +216,7 @@ Cargo embeds `frontend/dist` as built: run `npm run build` first, else server se
 | `frontend/src/` | Runtime: API client, passkeys, relay, encrypted sync |
 | `frontend/src/ui/` | Screens |
 | `verify/` | Proofs; `run.sh` runs each part with its broken variants; CI runs parts in parallel |
-| `frontend/icon/mark.svg` | Only icon source; `frontend/scripts/icons.sh` regenerates `public/` |
+| `frontend/icon/mark.svg` | Only icon source; `frontend/src/kit/icons.sh` regenerates `public/` |
 
 ## Commits
 
