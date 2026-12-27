@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { forgetAll } from "#kit/answers.ts";
-import { Note } from "#kit/Note.tsx";
+import { answers, Note } from "noiseless";
 import { ApiError, explain } from "./api.ts";
 import { kept } from "./idb.ts";
 import { isOn, recall, remember, watch } from "./local.ts";
@@ -42,7 +41,7 @@ export function App() {
     useEffect(() => {
         vault?.opened.catch(() => {
             void kept.clear();
-            forgetAll();
+            answers.forget();
             setVault(null);
         });
     }, [vault]);
@@ -62,7 +61,7 @@ export function App() {
     };
     const lock = () => {
         vault?.lock();
-        forgetAll();
+        answers.forget();
         setVault(null);
         setAuto(false);
         void kept.clear();

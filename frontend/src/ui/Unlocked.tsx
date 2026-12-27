@@ -1,9 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { AtSign, ChevronLeft, LoaderCircle, Lock, Plus, RefreshCw, Settings2, UserRound } from "lucide-react";
-import { Button, IconButton } from "#kit/Button.tsx";
-import { Unread } from "#kit/Unread.tsx";
-import { readAhead } from "#kit/useAnswer.ts";
-import { eider } from "../face.tsx";
+import { Button, IconButton, speculate, Unread } from "noiseless";
+import { eider } from "../emblem.tsx";
 import { PASSKEYS } from "../passkeys.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { AccountPage } from "./AccountPage.tsx";
@@ -42,7 +40,7 @@ export function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }
                 <SyncStatus vault={vault} snap={snap} />
                 <nav className="tabs">
                     {TABS.map(({ page, name, icon: Icon, reads }) => (
-                        <button key={page} {...readAhead(() => reads)} type="button" className="button quiet" title={name} aria-current={TAB[view.page] === page ? "page" : undefined} onClick={() => go({ page })}>
+                        <button key={page} {...speculate(() => reads)} type="button" className="button quiet" title={name} aria-current={TAB[view.page] === page ? "page" : undefined} onClick={() => go({ page })}>
                             <Icon size={20} aria-hidden />
                             <span>{name}</span>
                         </button>
@@ -56,7 +54,7 @@ export function Unlocked({ vault, onLock }: { vault: Vault; onLock: () => void }
                 {snap.known ? (
                     <Screen vault={vault} snap={snap} view={view} go={go} amend={amend} />
                 ) : (
-                    <Unread face={eider} busy={!snap.error} onRetry={() => vault.retry()}>
+                    <Unread emblem={eider} busy={!snap.error} onRetry={() => vault.retry()}>
                         Could not load your vault
                     </Unread>
                 )}

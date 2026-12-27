@@ -1,6 +1,5 @@
 import { Archive, ArchiveRestore, Power, PowerOff } from "lucide-react";
-import { MenuItem } from "#kit/Menu.tsx";
-import { useConfirm } from "#kit/useConfirm.tsx";
+import { MenuItem, useConfirm } from "noiseless";
 import type { Account, Alias } from "../lib/vault.ts";
 import { isOn, setOn } from "../local.ts";
 import { ddg } from "../relay.ts";
@@ -13,15 +12,15 @@ import { useAction } from "./useAction.ts";
 export function useAlias(vault: Vault, a: Alias, account: Account | undefined) {
     const { error, run } = useAction();
     const [question, confirm] = useConfirm();
-    const tile = <AliasTile alias={a} large />;
+    const mark = <AliasTile alias={a} large />;
 
     const archive = async () => {
-        const ask = { tile, title: `Archive ${nameOf(a)}?`, body: "Email still arrives.", action: "Archive", onStop: () => setOn("archive", false) };
+        const ask = { mark, title: `Archive ${nameOf(a)}?`, body: "Email still arrives.", action: "Archive", onStop: () => setOn("archive", false) };
         if (a.archived || !isOn("archive") || (await confirm(ask))) void run(() => vault.save({ alias: a.address, set: { archived: !a.archived } }));
     };
     // Deactivate stops mail, so asks. Reactivate undoes itself.
     const power = async () => {
-        const ask = { tile, title: `Deactivate ${nameOf(a)}?`, body: "Email to this alias stops arriving.", action: "Deactivate" };
+        const ask = { mark, title: `Deactivate ${nameOf(a)}?`, body: "Email to this alias stops arriving.", action: "Deactivate" };
         if (a.active && !(await confirm(ask))) return;
         void run(async () => {
             if (!account) throw new Error(`Sign in to ${a.account} first`);

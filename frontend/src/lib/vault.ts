@@ -1,4 +1,4 @@
-import { SIZE, tooLong } from "#kit/sizes.ts";
+import { SIZE, tooLong } from "noiseless";
 
 declare const brand: unique symbol;
 // Without @duck.com.

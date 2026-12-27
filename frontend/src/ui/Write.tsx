@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Mail } from "lucide-react";
-import { Slip } from "#kit/Copy.tsx";
+import { Slip } from "noiseless";
 import { mailto, replyAddress } from "../lib/compose.ts";
 
 // DuckDuckGo relays mail that account's own inbox sends to this address.

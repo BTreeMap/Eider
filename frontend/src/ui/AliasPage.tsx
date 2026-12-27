@@ -1,10 +1,6 @@
 import { useState } from "react";
 import { Mail } from "lucide-react";
-import { Button } from "#kit/Button.tsx";
-import { CopyButton } from "#kit/Copy.tsx";
-import { InPlace } from "#kit/InPlace.tsx";
-import { Menu } from "#kit/Menu.tsx";
-import { day } from "#kit/words.ts";
+import { Button, CopyButton, day, InPlace, Menu } from "noiseless";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
 import { statusText, type Alias } from "../lib/vault.ts";
 import { isOn } from "../local.ts";

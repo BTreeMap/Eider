@@ -1,14 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Globe } from "lucide-react";
-import { Empty } from "#kit/Animal.tsx";
-import { Button } from "#kit/Button.tsx";
-import { Choice } from "#kit/Choice.tsx";
-import { CopyButton } from "#kit/Copy.tsx";
-import { InPlace } from "#kit/InPlace.tsx";
-import { Made } from "#kit/Made.tsx";
-import { SIZE, tooLong } from "#kit/sizes.ts";
-import { Tile } from "#kit/Tile.tsx";
-import { eider } from "../face.tsx";
+import { Button, Choice, CopyButton, Empty, InPlace, Made, SIZE, Tile, tooLong } from "noiseless";
+import { eider } from "../emblem.tsx";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
 import { address, type Address } from "../lib/vault.ts";
 import { isOn, noteRecent, recall, recent, remember } from "../local.ts";
@@ -36,7 +29,7 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
         const allArchived = snap.accounts.size > 0;
         return (
             <section className="group">
-                <Empty face={eider}>{allArchived ? "All Duck accounts are archived" : "No Duck accounts yet"}</Empty>
+                <Empty emblem={eider}>{allArchived ? "All Duck accounts are archived" : "No Duck accounts yet"}</Empty>
                 <div className="line center">
                     <Button kind="main" onClick={() => go(allArchived ? { page: "accounts", archived: true } : { page: "accounts", adding: true })}>
                         {allArchived ? "Show accounts" : "Add account"}
@@ -78,7 +71,7 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
     return (
         <>
             {made ? (
-                <Made tile={<Tile id={made.site || made.address} large />} name={made.address} sub={made.site} again="Create another" onAgain={() => setMade(null)}>
+                <Made mark={<Tile id={made.site || made.address} large />} name={made.address} sub={made.site} again="Create another" onAgain={() => setMade(null)}>
                     <CopyButton text={made.address} autoFocus>
                         Copy
                     </CopyButton>

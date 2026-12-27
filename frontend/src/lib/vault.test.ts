@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SIZE } from "#kit/sizes.ts";
+import { SIZE } from "noiseless";
 import { encode } from "./b64.ts";
 import { newDek, sealItem } from "./crypto.ts";
 import { rng } from "./fake.ts";

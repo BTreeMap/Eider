@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Fingerprint, Ticket } from "lucide-react";
-import { Button } from "#kit/Button.tsx";
-import { Gate } from "#kit/Gate.tsx";
-import { InPlace } from "#kit/InPlace.tsx";
-import { Note } from "#kit/Note.tsx";
-import { eider } from "../face.tsx";
+import { Button, Gate, InPlace, Note } from "noiseless";
+import { eider } from "../emblem.tsx";
 import { NoAnswer } from "../passkey.ts";
 import * as session from "../session.ts";
 import type { Keys } from "../vault.ts";
@@ -44,7 +41,7 @@ export function Locked({ onUnlock, auto, children }: { onUnlock: (keys: Keys) =>
         </Button>
     );
     return (
-        <Gate face={eider} foot={other}>
+        <Gate emblem={eider} foot={other}>
             {creating && (
                 <>
                     <label className="field">

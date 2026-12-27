@@ -1,9 +1,6 @@
 import { memo, type ReactNode } from "react";
 import { Mail, Pencil } from "lucide-react";
-import { Button } from "#kit/Button.tsx";
-import { CopyIcon } from "#kit/Copy.tsx";
-import { InPlace } from "#kit/InPlace.tsx";
-import { Menu, MenuItem } from "#kit/Menu.tsx";
+import { Button, CopyIconButton, InPlace, Menu, MenuItem } from "noiseless";
 import { statusText, type Account, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { AliasTile } from "./AliasTile.tsx";
@@ -43,7 +40,7 @@ const AliasRow = memo(function AliasRow({ vault, alias: a, account, go }: { vaul
                 <InPlace error={error}>{a.active ? a.label && <span className="soft cut">{address}</span> : <span className="warn">{statusText(a.active)}</span>}</InPlace>
             </button>
             <span className="ends">
-                <CopyIcon text={address} label={`Copy ${address}`} />
+                <CopyIconButton text={address} label={`Copy ${address}`} />
                 <Menu label={`More for ${address}`}>
                     <MenuItem icon={Mail} onSelect={() => go({ page: "alias", address, writing: true })}>
                         Write

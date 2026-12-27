@@ -70,7 +70,7 @@ Device store = copy. Server rows = truth; copy may vanish any time and is rebuil
 
 Client is someone else's software, value may be pasted from anywhere: honest one is never refused, never cut.
 - Input: take all that standard allows, and some drift: longer, padded, other case. Refuse only what no honest client sends, such as NUL, which PostgreSQL text cannot hold: 4xx, never 500, and honest request pays nothing for check. Output: exactly as standard says.
-- Length = one `len()` where value is saved, in server only. Bytes: name 256, line 1,024, note 16 KiB, link 64 KiB, text 8 MiB. Page allows a quarter in UTF-16 units (`kit/sizes.ts`) and says when text is longer; never `maxLength`, which cuts pasted text unseen. Columns = `text`, no length. What software makes (id, key, token) = its own format, no size here. Whole request = twice largest honest one, at least.
+- Length = one `len()` where value is saved, in server only. Bytes: name 256, line 1,024, note 16 KiB, link 64 KiB, text 8 MiB. Page allows a quarter in UTF-16 units (`SIZE` of `noiseless`) and says when text is longer; never `maxLength`, which cuts pasted text unseen. Columns = `text`, no length. What software makes (id, key, token) = its own format, no size here. Whole request = twice largest honest one, at least.
 - Here: passkey name = name; Site and account notes (`label`) = line; alias notes = note (`overlong` in `lib/vault.ts`, before sealing). Server cap `MAX_CIPHERTEXT_LEN` 32 KiB fits largest row UI can make (every field at cap, every character escaped to 6 bytes); `vault.test.ts` pins it. Raise a size = check that test.
 
 ## 3. Only passkey makes session
@@ -130,7 +130,7 @@ Here:
 
 - First check that problem exists, then simplest design. Prefer deleting to adding. One implementation per concern. Abstraction only for second real use. Files small, single-purpose.
 - One fact, one place. So no `.env.example`. Copies that cannot be avoided are named under "Here" and change together.
-- One maintainer, four apps: same problem = same solution, same name, same words; difference needs reason. Same outright: `frontend/src/kit/`, names in `docs/`, shape of `docker-compose.yml` and `.env`, input sizes.
+- One maintainer, four apps: same problem = same solution, same name, same words; difference needs reason. Same outright: UI kit (npm package `noiseless`: change it in BTreeMap/ui, then raise it here), `frontend/icon/icons.sh`, names in `docs/`, shape of `docker-compose.yml` and `.env`, input sizes.
 - Linux only: no code, CI job or binary for another system.
 - Image = `scratch` and one static musl binary; runs as plain user, read-only, without capabilities. New runtime file only if binary cannot run without it. arm64 binary is non-PIE (Rust aarch64 musl has no static-pie): accepted.
 - Dependencies latest stable, none unused, no unused feature, test-only crate under `[dev-dependencies]`. Official actions pinned to `v{major}`.
@@ -140,7 +140,7 @@ Here:
 Here:
 - Image holds `/eider` and CA bundle, one layer, uid 65532.
 - Settings in `src/config.rs`.
-- Copies that change together: Rust version in `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `Dockerfile`; shapes in `src/face.tsx` and `icon/mark.svg` (test compares; icon regenerated = check `Face` too).
+- Copies that change together: Rust version in `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `Dockerfile`; shapes in `src/emblem.tsx` and `icon/mark.svg` (test compares; icon regenerated = check `Emblem` too).
 
 ## 7. Interface is calm, exact, consistent
 
@@ -154,10 +154,10 @@ Who reads what:
 Words:
 - Text on screen, in CLI, log and error = least that works. Three jobs only: name a thing, say what a choice costs before it is made, say how to recover from failure. None of them, or screen already says it = delete.
 - Standard term, one name per thing. No hype, no homely word ("bound to its hostname", not "belongs to it forever"). Heading, label = noun. Button = verb. Labels of one set = one shape. Placeholder = name of value. Server "responds" and "returns"; who runs it = "server administrator". No dash, no "(s)", no "optional".
-- Full sentence only for note, question, log line, server's error. Error on screen = cause alone, one line on phone (kit README, "What fails"), so server's message is written for user.
+- Full sentence only for note, question, log line, server's error. Error on screen = cause alone, one line on phone (design guide of `noiseless`, "Failing"), so server's message is written for user.
 
 Behavior:
-- Screen work: read `frontend/src/kit/README.md` first: look, what takes time, what fails. New class in app's own CSS only when kit has none. No Tailwind, no web font, no second icon set.
+- Screen work: read `frontend/node_modules/noiseless/docs/design.md` first: look, waiting, failing. New class in app's own CSS only when `noiseless` has none. No Tailwind, no web font, no second icon set.
 - What page waits for = `Source`, shown by `useAnswer`. No loading flag, no fetch in component.
 - Nothing typed is lost; nothing on screen moves for passing state. Ask before what cannot be taken back, never before what undoes another action. Light and dark follow device.
 
@@ -173,7 +173,7 @@ Here, controls:
 - Confirm via `useConfirm`: one modal `<dialog>`; Escape, backdrop, Cancel = no. Asks before archiving ("Do not ask again" turns off switch `archive`), deactivating, removing passkey. Deactivate, remove: never skippable. Cannot be undone (remove) = `danger`: red action, focus starts on Cancel. No native `confirm()`.
 
 Here, behavior:
-- What server alone knows (passkeys) = `Source`. Vault never goes there: it shows from device and syncs behind. Lock = `forgetAll`.
+- What server alone knows (passkeys) = `Source`. Vault never goes there: it shows from device and syncs behind. Lock = `answers.forget`.
 - Save status in header: hidden until save takes over 1.5 s (`.slow`, CSS delay, no timers); failed save = "Not saved", tap retries.
 - Every alias and account has own page.
 - List order = server row order, same on every device, never clocks or names (`view`): accounts as they joined, aliases newest first, pending saves on top. Edits never move items.
@@ -212,11 +212,10 @@ Cargo embeds `frontend/dist` as built: run `npm run build` first, else server se
 | `src/ddg.rs` | DuckDuckGo API client |
 | `migrations/` | Schema, run on boot under advisory lock |
 | `frontend/src/lib/` | Pure core: crypto, sealing, vault model, sync, trail |
-| `frontend/src/kit/` | Look, loading and failure, same files in all four apps |
 | `frontend/src/` | Runtime: API client, passkeys, relay, encrypted sync |
 | `frontend/src/ui/` | Screens |
 | `verify/` | Proofs; `run.sh` runs each part with its broken variants; CI runs parts in parallel |
-| `frontend/icon/mark.svg` | Only icon source; `frontend/src/kit/icons.sh` regenerates `public/` |
+| `frontend/icon/mark.svg` | Only icon source; `frontend/icon/icons.sh` regenerates `public/` |
 
 ## CI and releases
 

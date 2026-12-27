@@ -1,5 +1,5 @@
 import { Archive, ChevronRight } from "lucide-react";
-import { Tile } from "#kit/Tile.tsx";
+import { Tile } from "noiseless";
 
 export function Folder({ count, onOpen }: { count: number; onOpen: () => void }) {
     return (
