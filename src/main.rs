@@ -18,8 +18,14 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const DDG_BASE: &str = "https://quack.duckduckgo.com/api/";
 
+/// Version of this commit, `0.1.0-20261226-1a2b3c4`, set by CI. Without it, number alone.
+const VERSION: &str = match option_env!("BUILD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Parser)]
-#[command(name = "eider", version, about)]
+#[command(name = "eider", version = VERSION, about)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -136,7 +142,7 @@ async fn serve(config: Config) -> Result<()> {
     let listener = TcpListener::bind(config.listen_addr)
         .await
         .with_context(|| format!("bind {}", config.listen_addr))?;
-    tracing::info!(addr = %config.listen_addr, rp_id = %config.rp_id, origin = %app.origin, "listening");
+    tracing::info!(version = VERSION, addr = %config.listen_addr, rp_id = %config.rp_id, origin = %app.origin, "listening");
     axum::serve(listener, api::router(app))
         .with_graceful_shutdown(shutdown())
         .await?;

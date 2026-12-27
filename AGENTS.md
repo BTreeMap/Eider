@@ -218,6 +218,14 @@ Cargo embeds `frontend/dist` as built: run `npm run build` first, else server se
 | `verify/` | Proofs; `run.sh` runs each part with its broken variants; CI runs parts in parallel |
 | `frontend/icon/mark.svg` | Only icon source; `frontend/src/kit/icons.sh` regenerates `public/` |
 
+## CI and releases
+
+- Checks = `.github/workflows/checks.yml`, read rights only. Publishing waits for whole file: new check = job there, nowhere else.
+- `ci.yml`, `update-container-image-tags.yml` = same in every project. Jobs that write come only from [BTreeMap/actions](https://github.com/BTreeMap/actions); its AGENTS.md has rules for rights and caches.
+- Merge to `main` = version `x.y.z-date-commit`, published as pre-release once checks pass. x.y.z = `version` in `Cargo.toml`: change it, then `cargo check` for `Cargo.lock`. Never create release or Git tag by hand.
+- Release = pre-release box cleared on Releases page. Image tags follow.
+- Faster check still fails for every reason it failed before. Skipped, cached or narrowed so that it cannot = not a check.
+
 ## Commits
 
 Conventional Commits. Imperative, capitalized subject, 70 characters max. Body wrapped at 72, says why. Small commits, each one builds. End every commit with:
