@@ -1,4 +1,4 @@
-import type { Source } from "#kit/answers.ts";
+import type { Source } from "noiseless";
 import { api, explain } from "./api.ts";
 
 export interface Passkey {

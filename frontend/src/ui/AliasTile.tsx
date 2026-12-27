@@ -1,4 +1,4 @@
-import { Tile } from "#kit/Tile.tsx";
+import { Tile } from "noiseless";
 import type { Alias } from "../lib/vault.ts";
 import { nameOf } from "./names.ts";
 

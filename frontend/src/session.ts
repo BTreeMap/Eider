@@ -1,5 +1,4 @@
-import { Invalid } from "#kit/invalid.ts";
-import { SIZE, tooLong } from "#kit/sizes.ts";
+import { Invalid, SIZE, tooLong } from "noiseless";
 import { api, ApiError } from "./api.ts";
 import { decode, encode } from "./lib/b64.ts";
 import { kekFromPrf, newDek, unwrapDek, wrapDek } from "./lib/crypto.ts";

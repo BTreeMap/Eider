@@ -1,18 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Archive, AtSign, Download, Fingerprint, Globe, KeyRound, Laptop, LockOpen, Pencil, Plus, Smartphone, Trash2, type LucideIcon } from "lucide-react";
-import { again } from "#kit/answers.ts";
-import { IconButton } from "#kit/Button.tsx";
-import { Choice } from "#kit/Choice.tsx";
-import { InPlace } from "#kit/InPlace.tsx";
-import { Menu, MenuItem } from "#kit/Menu.tsx";
-import { Note } from "#kit/Note.tsx";
-import { Tile } from "#kit/Tile.tsx";
-import { Unread } from "#kit/Unread.tsx";
-import { Unroll } from "#kit/Unroll.tsx";
-import { useAnswer } from "#kit/useAnswer.ts";
-import { useConfirm } from "#kit/useConfirm.tsx";
-import { day } from "#kit/words.ts";
-import { eider } from "../face.tsx";
+import { answers, Choice, day, IconButton, InPlace, Menu, MenuItem, Note, Tile, Unread, Unroll, useAnswer, useConfirm } from "noiseless";
+import { eider } from "../emblem.tsx";
 import { kept } from "../idb.ts";
 import { aliasesCsv } from "../lib/export.ts";
 import { forget, isOn, recall, remember, setOn, type Switch } from "../local.ts";
@@ -43,7 +32,7 @@ function Passkeys({ vault }: { vault: Vault }) {
     const active = passkeys?.filter((c) => c.revoked_ms === null).length;
     const add = async () => {
         await session.addPasskey(vault.keys);
-        await again(PASSKEYS);
+        await answers.again(PASSKEYS);
     };
     return (
         <section className="group">
@@ -58,7 +47,7 @@ function Passkeys({ vault }: { vault: Vault }) {
                 </span>
             </div>
             {answer.tag === "failed" ? (
-                <Unread face={eider} busy={answer.busy}>
+                <Unread emblem={eider} busy={answer.busy}>
                     {answer.error}
                 </Unread>
             ) : (
@@ -70,7 +59,7 @@ function Passkeys({ vault }: { vault: Vault }) {
                     </ul>
                 </Unroll>
             )}
-            {active === 1 && <Note tone="warn">This is your only passkey. Add another.</Note>}
+            {active === 1 && <Note kind="warn">This is your only passkey. Add another.</Note>}
         </section>
     );
 }
@@ -83,10 +72,10 @@ function Row({ vault, passkey: { id, label, created_ms, revoked_ms }, isOnly }: 
     const change = (work: () => Promise<void>) =>
         run(async () => {
             await work();
-            await again(PASSKEYS);
+            await answers.again(PASSKEYS);
         });
     const remove = async () => {
-        const ask = { tile: <Tile id={id} icon={iconOf(label)} large />, title: `Remove ${label}?`, body: "This passkey will no longer unlock your vault.", action: "Remove", danger: true };
+        const ask = { mark: <Tile id={id} icon={iconOf(label)} large />, title: `Remove ${label}?`, body: "This passkey will no longer unlock your vault.", action: "Remove", danger: true };
         if (await confirm(ask)) void change(() => session.revokePasskey(vault.keys, id));
     };
     const rename = (typed: string) => {

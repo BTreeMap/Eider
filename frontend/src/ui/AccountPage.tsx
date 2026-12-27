@@ -1,7 +1,4 @@
-import { CopyButton } from "#kit/Copy.tsx";
-import { InPlace } from "#kit/InPlace.tsx";
-import { Menu } from "#kit/Menu.tsx";
-import { Tile } from "#kit/Tile.tsx";
+import { CopyButton, InPlace, Menu, Tile } from "noiseless";
 import type { Account } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { addressOf, countOf } from "./names.ts";

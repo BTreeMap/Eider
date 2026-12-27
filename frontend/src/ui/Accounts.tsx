@@ -1,10 +1,6 @@
 import { memo, useState, type FormEvent, type ReactNode } from "react";
 import { AtSign, KeyRound, Pencil } from "lucide-react";
-import { Button } from "#kit/Button.tsx";
-import { CopyIcon } from "#kit/Copy.tsx";
-import { InPlace } from "#kit/InPlace.tsx";
-import { Menu, MenuItem } from "#kit/Menu.tsx";
-import { Tile } from "#kit/Tile.tsx";
+import { Button, CopyIconButton, InPlace, Menu, MenuItem, Tile } from "noiseless";
 import { signIn, username, type Account, type Username } from "../lib/vault.ts";
 import { ddg } from "../relay.ts";
 import type { Snapshot, Vault } from "../vault.ts";
@@ -60,7 +56,7 @@ const AccountRow = memo(function AccountRow({ vault, account: a, aliases, go }: 
                 </InPlace>
             </button>
             <span className="ends">
-                <CopyIcon text={addressOf(a)} label={`Copy ${addressOf(a)}`} />
+                <CopyIconButton text={addressOf(a)} label={`Copy ${addressOf(a)}`} />
                 <Menu label={`More for ${addressOf(a)}`}>
                     <MenuItem icon={Pencil} onSelect={open}>
                         Edit

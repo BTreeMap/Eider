@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
-import { Empty } from "#kit/Animal.tsx";
-import { eider } from "../face.tsx";
+import { Empty } from "noiseless";
+import { eider } from "../emblem.tsx";
 import { searcher, type Alias } from "../lib/vault.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { AliasList, STEP } from "./AliasList.tsx";
@@ -42,7 +42,7 @@ export function Aliases({ vault, snap, view, go, amend }: { vault: Vault; snap: 
                 <Search size={20} aria-hidden />
                 <input type="search" aria-label="Search aliases" placeholder="Search" value={query} onChange={(e) => amend({ ...view, query: e.target.value, shown: STEP })} />
             </label>
-            {rows.length === 0 && (searching || tucked.length === 0) && <Empty face={eider}>{searching ? "Nothing found" : "No aliases yet"}</Empty>}
+            {rows.length === 0 && (searching || tucked.length === 0) && <Empty emblem={eider}>{searching ? "Nothing found" : "No aliases yet"}</Empty>}
             {list(rows, !searching && tucked.length > 0 && <Folder count={tucked.length} onOpen={() => go({ page: "aliases", archived: true })} />)}
         </section>
     );

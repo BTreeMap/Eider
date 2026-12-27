@@ -1,7 +1,5 @@
 import { Archive, ArchiveRestore } from "lucide-react";
-import { MenuItem } from "#kit/Menu.tsx";
-import { Tile } from "#kit/Tile.tsx";
-import { useConfirm } from "#kit/useConfirm.tsx";
+import { MenuItem, Tile, useConfirm } from "noiseless";
 import type { Account } from "../lib/vault.ts";
 import { isOn, setOn } from "../local.ts";
 import type { Vault } from "../vault.ts";
@@ -13,7 +11,7 @@ export function useAccount(vault: Vault, a: Account) {
     const { error, run } = useAction();
     const [question, confirm] = useConfirm();
     const archive = async () => {
-        const ask = { tile: <Tile id={addressOf(a)} large />, title: `Archive ${addressOf(a)}?`, body: "Its aliases stay in your list, and email still arrives.", action: "Archive", onStop: () => setOn("archive", false) };
+        const ask = { mark: <Tile id={addressOf(a)} large />, title: `Archive ${addressOf(a)}?`, body: "Its aliases stay in your list, and email still arrives.", action: "Archive", onStop: () => setOn("archive", false) };
         if (a.archived || !isOn("archive") || (await confirm(ask))) void run(() => vault.save({ account: a.username, set: { archived: !a.archived } }));
     };
     const items = (

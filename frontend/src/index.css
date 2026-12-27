@@ -1,4 +1,4 @@
-/* What kit lacks. */
+/* What noiseless lacks. */
 
 .tabs {
     display: flex;
@@ -37,7 +37,7 @@
     padding: 4px 20px;
 
     > label, > div { display: flex; gap: 16px; padding: 12px 0; cursor: auto; }
-    > :not(:last-child) { border-bottom: 1px solid var(--line); }
+    > :not(:last-child) { border-bottom: 1px solid var(--rule); }
     > * > :first-child { flex: 0 0 72px; color: var(--soft); }
     > * > :last-child { flex: 1; min-width: 0; }
     textarea { min-height: 2.75rem; field-sizing: content; }
