@@ -1,0 +1,177 @@
+name: Checks
+
+on:
+  workflow_call:
+
+permissions: {}
+cache-mode: none
+
+jobs:
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Lint, test and build
+        uses: BTreeMap/actions/verify-npm-project@main
+        with:
+          path: frontend
+
+  backend:
+    name: Backend
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    cache-mode: write
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: eider
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 1s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:eider@localhost:5432/postgres
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Rust
+        uses: BTreeMap/actions/setup-rust@main
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Run Clippy
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      - name: Run tests
+        run: cargo test --all-features --locked
+
+  image:
+    name: Image
+    permissions:
+      contents: read
+    cache-mode: read
+    uses: BTreeMap/actions/.github/workflows/build-rust-container-image.yml@main
+
+  e2e:
+    name: End-to-end tests
+    needs: image
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Install dependencies
+        run: npm ci --prefix frontend
+      - name: Download image
+        uses: actions/download-artifact@v8
+        with:
+          name: container-image-amd64
+      - name: Start Eider
+        run: |
+          docker load --input image.tar
+          docker tag app ghcr.io/btreemap/eider:latest
+          echo "EIDER_SERVER_SECRET=$(openssl rand -hex 32)" > .env
+          for _ in 1 2 3; do docker compose pull --quiet postgres && break; sleep 5; done
+          docker compose up --detach
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 -o /dev/null http://localhost:8080/
+      - name: Run the passkey flow in Chrome
+        run: |
+          EIDER_INVITE=$(docker compose run --rm eider invite)
+          export EIDER_INVITE
+          npm run e2e --prefix frontend
+      - name: Show server log
+        if: always()
+        run: docker compose logs eider
+
+  # One job per part of verify/run.sh.
+  tla:
+    name: TLA+ (${{ matrix.part }})
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [sync, revoke]
+    env:
+      # tla2tools 1.8.0, build 2026.12.24.201134. Own copy: upstream replaces its file on every build.
+      TLA2TOOLS_URL: https://ragnarok.joefang.org/static/xiuthg4g3sststqde1g7lvonmppn48077.jar
+      TLA2TOOLS_SHA256: 9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Install TLA+ tools
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" "$TLA2TOOLS_URL"
+          echo "$TLA2TOOLS_SHA256  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c
+          echo "TLA2TOOLS=$RUNNER_TEMP/tla2tools.jar" >> "$GITHUB_ENV"
+      - name: Check models
+        run: verify/run.sh ${{ matrix.part }}
+
+  proverif:
+    name: ProVerif
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    env:
+      # proverif2.05.tar.gz. Own copy: author's server can be down.
+      PROVERIF_URL: https://ragnarok.joefang.org/static/x19kigehtnkcoti9ssie7pj4nm26v1do3.gz
+      PROVERIF_SHA256: 4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Install ProVerif
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ocaml ocamlbuild ocaml-findlib
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o proverif.tar.gz "$PROVERIF_URL"
+          echo "$PROVERIF_SHA256  proverif.tar.gz" | sha256sum -c
+          tar xzf proverif.tar.gz
+          (cd proverif2.05 && ./build -nointeract)
+          echo "PROVERIF=$PWD/proverif2.05/proverif" >> "$GITHUB_ENV"
+      - name: Check protocols
+        run: verify/run.sh proverif
+
+  kani:
+    name: Kani
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    cache-mode: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      # Kani compiles every dependency itself.
+      - name: Restore dependency cache
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: &kani |
+            ~/.cargo/registry
+            target/kani
+          key: kani-${{ hashFiles('Cargo.lock') }}
+          restore-keys: kani-
+      - name: Check harnesses
+        uses: model-checking/kani-github-action@v1
+        with:
+          command: verify/run.sh
+          args: kani
+      - name: Save dependency cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: *kani
+          key: ${{ steps.cache.outputs.cache-primary-key }}
