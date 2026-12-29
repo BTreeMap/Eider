@@ -4,6 +4,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 
 use eider::app::{App, RelayLimit};
 use eider::auth::{Invite, webauthn};
@@ -142,12 +143,28 @@ async fn serve(config: Config) -> Result<()> {
     let listener = TcpListener::bind(config.listen_addr)
         .await
         .with_context(|| format!("bind {}", config.listen_addr))?;
-    tracing::info!(version = VERSION, addr = %config.listen_addr, rp_id = %config.rp_id, origin = %app.origin, "listening");
-    axum::serve(listener, api::router(app))
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    let addr = listener.local_addr()?;
+    tracing::info!(version = VERSION, %addr, rp_id = %config.rp_id, origin = %app.origin, "listening");
+    let (stop, stopped) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown().await;
+        let _ = stop.send(true);
+    });
+    let stopping = |mut stop: watch::Receiver<bool>| async move {
+        let _ = stop.wait_for(|stop| *stop).await;
+    };
+    let server =
+        axum::serve(listener, api::router(app)).with_graceful_shutdown(stopping(stopped.clone()));
+    // Request that never ends must not hold up a restart.
+    tokio::select! {
+        served = server => served?,
+        () = async { stopping(stopped).await; tokio::time::sleep(GRACE).await } => {}
+    }
     Ok(())
 }
+
+// Docker kills after 10 seconds.
+const GRACE: Duration = Duration::from_secs(3);
 
 async fn shutdown() {
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())

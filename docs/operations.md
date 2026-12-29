@@ -12,6 +12,8 @@ Eider does not terminate TLS, and browsers offer passkeys only over HTTPS or on 
 
 The server relays 30 calls per minute to DuckDuckGo on average, in bursts of up to 30, counted over all users. Beyond that it answers 429.
 
+A change to a vault is committed before its request is answered. On SIGTERM, which `docker stop` sends, or SIGINT, Eider gives open requests three seconds to finish.
+
 The image contains one static binary and a CA bundle, and runs as uid 65532 with a read-only root filesystem and no capabilities. It is built for `linux/amd64` and `linux/arm64`.
 
 ## Users
