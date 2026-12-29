@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::sent::Sent;
-use super::{ApiError, Session};
+use super::{ApiError, SignedIn};
 use crate::app::App;
 use crate::seal::{ReplyKey, SealError};
 use crate::token::now_ms;
@@ -83,7 +83,7 @@ pub struct LoginLink {
 
 pub async fn login_link(
     State(app): State<Arc<App>>,
-    _: Session,
+    _: SignedIn,
     Sent(req): Sent<LoginLink>,
 ) -> Result<axum::http::StatusCode, ApiError> {
     admit(&app)?;
@@ -109,7 +109,7 @@ pub struct Sealed {
 
 pub async fn login(
     State(app): State<Arc<App>>,
-    _: Session,
+    _: SignedIn,
     Sent(req): Sent<Login>,
 ) -> Result<Json<Sealed>, ApiError> {
     admit(&app)?;
@@ -138,7 +138,7 @@ pub struct Generated {
 
 pub async fn generate(
     State(app): State<Arc<App>>,
-    _: Session,
+    _: SignedIn,
     Sent(req): Sent<Generate>,
 ) -> Result<Json<Generated>, ApiError> {
     admit(&app)?;
@@ -167,7 +167,7 @@ pub struct StatusBody {
 
 pub async fn status(
     State(app): State<Arc<App>>,
-    _: Session,
+    _: SignedIn,
     Sent(req): Sent<StatusReq>,
 ) -> Result<Json<StatusBody>, ApiError> {
     admit(&app)?;

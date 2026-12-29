@@ -35,7 +35,7 @@ pub struct PageBody {
 
 pub async fn page(
     State(app): State<Arc<App>>,
-    SessionCookie(user): SessionCookie,
+    SessionCookie(session): SessionCookie,
     Query(q): Query<PageQuery>,
 ) -> Result<Json<PageBody>, ApiError> {
     let after = match q.cursor {
@@ -48,11 +48,12 @@ pub async fn page(
         }
         None => 0,
     };
-    let (items, more) = match items::page(&app.db, user, after, PAGE_ROWS, PAGE_BYTES).await? {
-        Page::Rows { items, more } => (items, more),
-        Page::Unknown => return Err(ApiError::BadRequest("cursor")),
-        Page::Inactive => return Err(ApiError::Unauthorized),
-    };
+    let (items, more) =
+        match items::page(&app.db, session.user, after, PAGE_ROWS, PAGE_BYTES).await? {
+            Page::Rows { items, more } => (items, more),
+            Page::Unknown => return Err(ApiError::BadRequest("cursor")),
+            Page::Inactive => return Err(ApiError::Unauthorized),
+        };
     let seq = items.last().map_or(after, |i| i.seq);
     Ok(Json(PageBody {
         cursor: app.keys.cursor.sign(&Cursor { seq }),
@@ -69,13 +70,13 @@ pub struct PutItem {
 
 pub async fn put(
     State(app): State<Arc<App>>,
-    SessionCookie(user): SessionCookie,
+    SessionCookie(session): SessionCookie,
     Sent(req): Sent<PutItem>,
 ) -> Result<StatusCode, ApiError> {
     if req.ciphertext.is_empty() || req.ciphertext.len() > MAX_CIPHERTEXT_LEN {
         return Err(ApiError::BadRequest("ciphertext"));
     }
-    if !items::append(&app.db, user, &req.ciphertext).await? {
+    if !items::append(&app.db, session.user, &req.ciphertext).await? {
         return Err(ApiError::Unauthorized);
     }
     Ok(StatusCode::NO_CONTENT)
