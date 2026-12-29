@@ -354,13 +354,16 @@ async fn lock_waited(db: &PgPool, user: Uuid) {
     panic!("no append waited on the lock");
 }
 
-async fn seqs_after(db: &PgPool, user: Uuid, after: i64) -> Vec<i64> {
+// Rows of next page, and place of its last one.
+async fn rows_after(db: &PgPool, user: Uuid, after: i64) -> (Vec<Vec<u8>>, i64) {
     match eider::db::items::page(db, UserId::for_tests(user), after, 7, i64::MAX)
         .await
         .unwrap()
     {
-        eider::db::items::Page::Rows { items, .. } => items.iter().map(|i| i.seq).collect(),
-        _ => panic!("page refused"),
+        eider::db::items::Page::Rows {
+            ciphertexts, last, ..
+        } => (ciphertexts, last),
+        refused => panic!("{refused:?}"),
     }
 }
 
@@ -374,6 +377,7 @@ async fn appends_show_in_seq_order() {
     let (user, _) = h.member().await;
     let id = UserId::for_tests(user);
     let plain = "INSERT INTO items (user_id, ciphertext) VALUES ($1, '\\x01')";
+    const NONE: [Vec<u8>; 0] = [];
 
     let mut slow = db.begin().await.unwrap();
     sqlx::query(plain)
@@ -382,16 +386,16 @@ async fn appends_show_in_seq_order() {
         .await
         .unwrap();
     sqlx::query(plain).bind(user).execute(db).await.unwrap();
-    let seen = seqs_after(db, user, 0).await;
+    let (rows, seen) = rows_after(db, user, 0).await;
+    assert_eq!(rows.len(), 1);
     slow.commit().await.unwrap();
     assert_eq!(
-        seqs_after(db, user, seen[0]).await,
-        [] as [i64; 0],
+        rows_after(db, user, seen).await,
+        (NONE.to_vec(), seen),
         "the earlier row is behind the cursor"
     );
-    assert_eq!(seqs_after(db, user, 0).await.len(), 2);
-
-    let cursor = *seqs_after(db, user, 0).await.last().unwrap();
+    let (rows, cursor) = rows_after(db, user, 0).await;
+    assert_eq!(rows.len(), 2);
     let mut slow = db.begin().await.unwrap();
     assert!(append(&mut *slow, id, b"\x01").await.unwrap());
     let fast = tokio::spawn({
@@ -399,28 +403,22 @@ async fn appends_show_in_seq_order() {
         async move { append(&db, id, b"\x02").await.unwrap() }
     });
     lock_waited(db, user).await;
-    assert_eq!(seqs_after(db, user, cursor).await, [] as [i64; 0]);
+    assert_eq!(rows_after(db, user, cursor).await.0, NONE);
     slow.commit().await.unwrap();
     assert!(fast.await.unwrap());
-    let after: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT ciphertext FROM items WHERE user_id = $1 AND seq > $2 ORDER BY seq",
-    )
-    .bind(user)
-    .bind(cursor)
-    .fetch_all(db)
-    .await
-    .unwrap();
     assert_eq!(
-        after,
+        rows_after(db, user, cursor).await.0,
         [b"\x01", b"\x02"],
         "the waiting append drew the later seq"
     );
 }
 
-async fn catch_up(db: &PgPool, user: Uuid, seen: &mut Vec<i64>, cursor: &mut i64) {
+async fn catch_up(db: &PgPool, user: Uuid, seen: &mut Vec<Vec<u8>>, cursor: &mut i64) {
     loop {
-        let page = seqs_after(db, user, *cursor).await;
-        let Some(&last) = page.last() else { return };
+        let (page, last) = rows_after(db, user, *cursor).await;
+        if page.is_empty() {
+            return;
+        }
         seen.extend(page);
         *cursor = last;
     }
@@ -443,15 +441,15 @@ async fn concurrent_appends_leave_no_gaps() {
     assert_eq!(cache, 1, "seq must be drawn in order");
 
     let writers: Vec<_> = (0..8)
-        .map(|w| {
+        .map(|w: u8| {
             let db = db.clone();
             tokio::spawn(async move {
                 for i in 0..40 {
                     if (w + i) % 2 == 0 {
-                        assert!(append(&db, id, b"\x01").await.unwrap());
+                        assert!(append(&db, id, &[w, i]).await.unwrap());
                     } else {
                         let mut tx = db.begin().await.unwrap();
-                        assert!(append(&mut *tx, id, b"\x01").await.unwrap());
+                        assert!(append(&mut *tx, id, &[w, i]).await.unwrap());
                         sqlx::query("SELECT pg_sleep($1)")
                             .bind(f64::from((w * 7 + i) % 4) / 1000.0)
                             .execute(&mut *tx)
@@ -471,11 +469,12 @@ async fn concurrent_appends_leave_no_gaps() {
         w.await.unwrap();
     }
     catch_up(&db, user, &mut seen, &mut cursor).await;
-    let all: Vec<i64> = sqlx::query_scalar("SELECT seq FROM items WHERE user_id = $1 ORDER BY seq")
-        .bind(user)
-        .fetch_all(&db)
-        .await
-        .unwrap();
+    let all: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT ciphertext FROM items WHERE user_id = $1 ORDER BY seq")
+            .bind(user)
+            .fetch_all(&db)
+            .await
+            .unwrap();
     assert_eq!(all.len(), 320);
     assert_eq!(seen, all, "every row once, in order");
 }
