@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { answers, Note } from "noiseless";
 import { ApiError, explain } from "./api.ts";
 import { kept } from "./idb.ts";
-import { isOn, recall, remember, watch } from "./local.ts";
+import { isOn, lockAll, onLocked, recall, remember, watch } from "./local.ts";
 import * as session from "./session.ts";
 import { Locked } from "./ui/Locked.tsx";
 import { Unlocked } from "./ui/Unlocked.tsx";
@@ -37,13 +38,38 @@ export function App() {
         });
     }, []);
 
-    // Server may answer late, vault shows meanwhile.
-    useEffect(() => {
-        vault?.opened.catch(() => {
-            void kept.clear();
-            answers.forget();
+    // Screen goes first: what is typed on it is saved as it goes.
+    const close = (open: Vault, why: string | null) => {
+        flushSync(() => {
             setVault(null);
+            setAuto(false);
+            setError(why);
         });
+        answers.forget();
+        void kept.clear();
+        return open.lock();
+    };
+    const lock = () => {
+        lockAll();
+        const closed = vault && close(vault, null);
+        void session.alone(async () => {
+            await closed;
+            await session.signOut().catch(() => {}); // offline: what cookie still gets is sealed
+        });
+    };
+
+    useEffect(() => {
+        void vault?.over.then((why) => close(vault, why));
+        return vault ? onLocked(() => void close(vault, null)) : undefined;
+    }, [vault]);
+
+    // Other device may have changed it, network is back, or some request was told that session is over: vault asks itself.
+    useEffect(() => {
+        if (!vault) return;
+        const wake = () => document.visibilityState === "visible" && void vault.wake();
+        const signals: [EventTarget, string][] = [[window, "focus"], [window, "online"], [document, "visibilitychange"], [window, "unauthorized"]];
+        for (const [from, what] of signals) from.addEventListener(what, wake);
+        return () => signals.forEach(([from, what]) => from.removeEventListener(what, wake));
     }, [vault]);
 
     // Turned off in other tab: this one stops keeping too.
@@ -54,20 +80,11 @@ export function App() {
         try {
             setVault(await Vault.open(keys, isOn("stay")));
             remember("returning", "1");
-            if (isOn("stay")) await kept.put(keys);
+            await (isOn("stay") ? kept.put(keys) : kept.clear());
         } catch (e) {
             setError(explain(e));
         }
     };
-    const lock = () => {
-        vault?.lock();
-        answers.forget();
-        setVault(null);
-        setAuto(false);
-        void kept.clear();
-        void session.signOut();
-    };
-
     if (vault) return <Unlocked vault={vault} onLock={lock} />;
     if (!restored) return null;
     return <Locked onUnlock={unlock} auto={auto}>{error && <Note>{error}</Note>}</Locked>;

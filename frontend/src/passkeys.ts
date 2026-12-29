@@ -1,5 +1,5 @@
-import type { Source } from "noiseless";
-import { api, explain } from "./api.ts";
+import { answers, type Source } from "noiseless";
+import { api, ApiError, explain } from "./api.ts";
 
 export interface Passkey {
     id: string;
@@ -16,3 +16,12 @@ export const PASSKEYS: Source<Passkey[]> = {
             throw new Error(explain(e), { cause: e });
         }),
 };
+
+// For every change of them. It may be made though no answer came: then list is read again, too.
+export async function changing(work: Promise<void>): Promise<void> {
+    await work.catch((e) => {
+        if (e instanceof ApiError && e.isUnsure) answers.changed(PASSKEYS.key);
+        throw e;
+    });
+    await answers.again(PASSKEYS);
+}

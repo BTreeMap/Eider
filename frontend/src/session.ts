@@ -17,14 +17,16 @@ function deviceLabel(): string {
     return `${os} passkey`;
 }
 
+// All tabs share one cookie: late answer to a sign-out would delete the one that a sign-in got meanwhile.
+export const alone = <T>(work: () => Promise<T>) => navigator.locks.request("session", work);
+
 // `userId`: server refuses other account's passkey, session stays.
 async function login(userId?: string) {
     const start = await api<Options>("POST", "/login/start", {});
     const { credential, prf } = await passkey.get(start.options);
-    const done = await api<{ user_id: string; wrapped_dek: string }>("POST", "/login/finish", {
-        ceremony: start.ceremony,
-        credential,
-        user_id: userId,
+    const answer = { ceremony: start.ceremony, credential, user_id: userId };
+    const done = await alone(() => api<{ user_id: string; wrapped_dek: string }>("POST", "/login/finish", answer)).catch((e) => {
+        throw e instanceof ApiError && e.code === "unauthorized" ? new Error("Unknown passkey") : e;
     });
     return { done, prf };
 }
@@ -40,12 +42,8 @@ async function enroll(start: Options, dek: CryptoKey): Promise<Keys> {
     const { credential, prf } = await passkey.create(start.options);
     const kek = await kekFromPrf(prf);
     const wrappedDek = await wrapDek(dek, kek);
-    const done = await api<{ user_id: string }>("POST", "/register/finish", {
-        ceremony: start.ceremony,
-        credential,
-        label: deviceLabel(),
-        wrapped_dek: encode(wrappedDek),
-    });
+    const answer = { ceremony: start.ceremony, credential, label: deviceLabel(), wrapped_dek: encode(wrappedDek) };
+    const done = await alone(() => api<{ user_id: string }>("POST", "/register/finish", answer));
     return { userId: done.user_id, kek, wrappedDek, dek: await unwrapDek(wrappedDek, kek) };
 }
 

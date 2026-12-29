@@ -278,10 +278,9 @@ export class Folded {
 export const view = (log: Log, pending: Iterable<Patch | null> = []): State => new Folded(log).view(pending);
 
 // Fresh credentials only: known account keeps its rest.
-export function signIn(fresh: Pick<Account, "username" | "token" | "email">): Patch {
-    const set: Partial<AccountFields> = { token: fresh.token };
-    if (fresh.email) set.email = fresh.email;
-    return { account: fresh.username, set };
+export type Fresh = Pick<Account, "username" | "token"> & { email?: string };
+export function signIn({ username, token, email }: Fresh): Patch {
+    return { account: username, set: { token, ...(email && { email }) } };
 }
 
 const str = (v: unknown) => typeof v === "string";

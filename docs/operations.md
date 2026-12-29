@@ -10,6 +10,8 @@ Eider does not terminate TLS, and browsers offer passkeys only over HTTPS or on 
 
 `EIDER_ORIGIN` is the exact origin that users open, and `EIDER_RP_ID` is the WebAuthn relying party ID, the domain to which every passkey is bound. The latter is permanent: under another value, existing passkeys no longer work and every vault stays locked. A parent domain such as `example.com` allows a later move between its subdomains, but it also lets every subdomain request assertions from these passkeys.
 
+An access proxy such as Cloudflare Access can stand in front as well. When its session ends while the page is open, the page asks for a reload, which brings back the proxy's sign-in.
+
 The server relays 30 calls per minute to DuckDuckGo on average, in bursts of up to 30, counted over all users. Beyond that it answers 429.
 
 A change to a vault is committed before its request is answered. On SIGTERM, which `docker stop` sends, or SIGINT, Eider gives open requests three seconds to finish.
@@ -65,7 +67,7 @@ We assume that the server is honest unless compromised, and that a CDN or proxy 
 | Attacker in control of the running server | Sees the access tokens in the calls it relays. Can serve altered JavaScript, which defeats the encryption, and can withhold or reorder stored rows, so that a field shows an older value |
 | Holder of `EIDER_SERVER_SECRET` | Can decrypt recorded calls to DuckDuckGo and forge sessions. Cannot decrypt a vault |
 
-With Stay unlocked on, which is the default, an unlocked device keeps a readable copy of the list in the browser until the user locks it or the session ends. With it off, nothing readable remains between visits.
+With Stay unlocked on, which is the default, an unlocked device keeps a readable copy of the list in the browser until the user locks it or the session ends. With it off, nothing readable remains between visits. Lock applies to every tab of the browser. A change that has not reached the server by then stays in the browser, encrypted, and is sent after the next unlock.
 
 ## Backup and recovery
 
