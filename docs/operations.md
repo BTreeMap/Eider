@@ -14,6 +14,8 @@ The server relays 30 calls per minute to DuckDuckGo on average, in bursts of up 
 
 A change to a vault is committed before its request is answered. On SIGTERM, which `docker stop` sends, or SIGINT, Eider gives open requests three seconds to finish.
 
+The page's files are compressed when the image is built. A browser keeps those under `/assets/` for good, because their names contain a hash of their content.
+
 The image contains one static binary and a CA bundle, and runs as uid 65532 with a read-only root filesystem and no capabilities. It is built for `linux/amd64` and `linux/arm64`.
 
 ## Users

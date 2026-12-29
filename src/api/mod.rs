@@ -1,8 +1,8 @@
-mod assets;
 mod auth;
 mod error;
 mod relay;
 mod sent;
+mod static_files;
 mod vault;
 
 use std::sync::Arc;
@@ -20,6 +20,10 @@ pub use error::ApiError;
 use crate::app::App;
 use crate::auth::{Session, UserId};
 use crate::db::credentials;
+
+// Page's own files and own server only, in no other site's frame: vault is open in it.
+const POLICY: &str = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; \
+     form-action 'self'; frame-ancestors 'none'";
 
 pub fn router(app: Arc<App>) -> Router {
     let api = Router::new()
@@ -40,7 +44,7 @@ pub fn router(app: Arc<App>) -> Router {
         .layer(middleware::from_fn_with_state(app.clone(), same_origin));
     Router::new()
         .nest("/api/v1", api)
-        .fallback(assets::serve)
+        .fallback(static_files::serve)
         .with_state(app)
 }
 
