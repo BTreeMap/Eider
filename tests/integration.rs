@@ -1161,7 +1161,11 @@ async fn an_answer_signs_in_once() {
     let accepted = [a, b, c, d].iter().filter(|s| s.is_success()).count();
     assert_eq!(accepted, 1);
     for late in [&answer, &older] {
-        assert_eq!(h.post(LOGIN, None, late).await, StatusCode::UNAUTHORIZED);
+        let (s, v) = h.call("POST", LOGIN, None, Some(late.clone())).await;
+        assert_eq!(
+            (s, &v["error"]),
+            (StatusCode::BAD_REQUEST, &json!("ceremony"))
+        );
     }
 
     tokio::time::sleep(Duration::from_millis(2)).await;

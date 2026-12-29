@@ -168,9 +168,12 @@ pub async fn login_finish(
     let active = credentials::active(&app.db, user, cred_id)
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    let asserted = auth::verify_login(&app.db, &app.webauthn, state, &req.credential, &active)
-        .await?
-        .ok_or(ApiError::Unauthorized)?;
+    let login = auth::verify_login(&app.db, &app.webauthn, state, &req.credential, &active).await?;
+    let asserted = match login {
+        auth::Login::Done(asserted) => asserted,
+        auth::Login::NotSigned => return Err(ApiError::Unauthorized),
+        auth::Login::Late => return Err(ApiError::BadRequest("ceremony")),
+    };
     let body = LoggedIn {
         user_id: asserted.user().uuid(),
         wrapped_dek: active.into_wrapped_dek(),
