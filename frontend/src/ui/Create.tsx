@@ -85,6 +85,7 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
                                 aria-label="Site"
                                 placeholder="Site"
                                 value={label}
+                                onFocus={ddg.prepare}
                                 onChange={(e) => setLabel(e.target.value)}
                                 onBlur={() => {
                                     if (site) setLabel(site);
