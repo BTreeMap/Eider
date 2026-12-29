@@ -6,3 +6,5 @@
 .env.*
 .DS_Store
 verify/tla2tools.jar
+/e2e/node_modules
+/e2e/failed

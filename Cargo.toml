@@ -37,6 +37,7 @@ webauthn-rs = { version = "0.6", default-features = false, features = ["danger-a
 http-body-util = "0.1"
 p256 = "0.14"
 sha2 = "0.11"
+tokio = { version = "1", features = ["io-util"] }
 tower = { version = "0.5", features = ["util"] }
 
 [lints.rust]

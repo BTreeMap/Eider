@@ -28,6 +28,7 @@ use eider::keys::Keys;
 use eider::token::now_ms;
 
 mod authenticator;
+mod relay;
 
 const SECRET: &[u8] = b"integration-secret-0123456789abcdef";
 
@@ -67,9 +68,13 @@ impl Harness {
     }
 
     async fn with_ddg(base: &str) -> Self {
+        Self::over(pool().await, base)
+    }
+
+    fn over(db: PgPool, base: &str) -> Self {
         let origin = ORIGIN.parse().unwrap();
         let app = Arc::new(App {
-            db: pool().await,
+            db,
             keys: Keys::derive(SECRET),
             webauthn: webauthn("localhost", &origin).unwrap(),
             ddg: Ddg::new(base.parse().unwrap()),
@@ -154,6 +159,73 @@ impl Harness {
             reply,
         )
     }
+}
+
+// Counted on wire, where pool that tests its connections first and query for each row both show.
+#[tokio::test]
+async fn requests_ask_the_database_no_more_than_they_must() {
+    let direct = Harness::new().await;
+    let (url, done) = relay::start(&direct.app.db).await;
+    let db = eider::db::connect(&url, 1).await.unwrap();
+    let h = Harness::over(db, "http://127.0.0.1:9/api/");
+
+    let passkey = Authenticator::new();
+    let (join, _) = h.join(&passkey).await;
+    let before = done.statements();
+    let (_, joined) = h.call("POST", REGISTER, None, Some(join)).await;
+    assert_eq!(done.statements() - before, 1, "{REGISTER}");
+    let user = joined["user_id"].as_str().unwrap().parse().unwrap();
+    let cookie = h.cookie(user, now_ms());
+    let second = Uuid::new_v4().into_bytes();
+    add_credential(&direct, user, &second).await;
+    let second = format!("/api/v1/credentials/{}", URL_SAFE_NO_PAD.encode(second));
+
+    let invite = h.app.keys.invite.issue(&Invite, Duration::from_secs(60));
+    let answer = h.sign_in(&passkey, user).await;
+    let cases = [
+        ("GET", "/api/v1/items".to_owned(), None, 1),
+        (
+            "POST",
+            "/api/v1/items".into(),
+            Some(json!({"ciphertext": "AQ"})),
+            1,
+        ),
+        ("GET", "/api/v1/credentials".into(), None, 1),
+        (
+            "POST",
+            format!("{second}/rename"),
+            Some(json!({"label": "Laptop"})),
+            1,
+        ),
+        ("POST", format!("{second}/revoke"), None, 1),
+        ("POST", "/api/v1/register/start".into(), Some(json!({})), 1),
+        (
+            "POST",
+            "/api/v1/register/start".into(),
+            Some(json!({"invite": invite})),
+            0,
+        ),
+        ("POST", "/api/v1/login/start".into(), None, 0),
+        // Who does not hold passkey must not make it write.
+        ("POST", LOGIN.into(), Some(answer), 2),
+        ("POST", "/api/v1/logout".into(), None, 0),
+        ("GET", "/api/v1/seal-key".into(), None, 0),
+    ];
+    for (method, uri, body, expected) in cases {
+        let before = done.statements();
+        let (status, answer) = h.call(method, &uri, Some(&cookie), body).await;
+        assert!(status.is_success(), "{method} {uri}: {status} {answer}");
+        assert_eq!(done.statements() - before, expected, "{method} {uri}");
+    }
+
+    // Sqlx asks a connection that comes back if it still works. It must not ask before use, too.
+    let before = done.turns();
+    for _ in 0..20 {
+        let (status, _) = h.call("GET", "/api/v1/items", Some(&cookie), None).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let turns = done.turns() - before;
+    assert!((39..=41).contains(&turns), "{turns} turns for 20 requests");
 }
 
 #[tokio::test]
