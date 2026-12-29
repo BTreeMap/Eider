@@ -1,8 +1,8 @@
-mod assets;
 mod auth;
 mod error;
 mod relay;
 mod sent;
+mod static_files;
 mod vault;
 
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, Method, header};
+use axum::http::{Method, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -18,9 +18,12 @@ use axum::routing::{get, post};
 pub use error::ApiError;
 
 use crate::app::App;
-use crate::auth::UserId;
+use crate::auth::{Session, UserId};
 use crate::db::credentials;
-use crate::token::now_ms;
+
+// Page's own files and own server only, in no other site's frame: vault is open in it.
+const POLICY: &str = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; \
+     form-action 'self'; frame-ancestors 'none'";
 
 pub fn router(app: Arc<App>) -> Router {
     let api = Router::new()
@@ -41,7 +44,7 @@ pub fn router(app: Arc<App>) -> Router {
         .layer(middleware::from_fn_with_state(app.clone(), same_origin));
     Router::new()
         .nest("/api/v1", api)
-        .fallback(assets::serve)
+        .fallback(static_files::serve)
         .with_state(app)
 }
 
@@ -63,57 +66,40 @@ async fn same_origin(
     Ok(next.run(req).await)
 }
 
-pub struct Session(pub UserId);
-
-impl FromRequestParts<Arc<App>> for Session {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
-        signed_in(app, &parts.headers)
-            .await
-            .map(|s| Session(s.user))
-    }
-}
-
-// Not checked against database. Only for handlers whose one statement requires active passkey itself
-// (items::page, items::append): page and save stay one query.
-pub struct SessionCookie(pub UserId);
+// Not checked against database. For handlers whose own statement finds nothing without an active passkey:
+// they take one query.
+pub struct SessionCookie(pub Session);
 
 impl FromRequestParts<Arc<App>> for SessionCookie {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
-        crate::auth::session(&parts.headers, &app.keys.session)
-            .map(|s| SessionCookie(s.user))
-            .ok_or(ApiError::Unauthorized)
+        let session = crate::auth::session(&parts.headers, &app.keys.session);
+        session.map(Self).ok_or(ApiError::Unauthorized)
     }
 }
 
 // Active passkey needed: deleted user's sessions end at once.
-async fn signed_in(app: &App, headers: &HeaderMap) -> Result<crate::auth::Session, ApiError> {
-    let session = crate::auth::session(headers, &app.keys.session).ok_or(ApiError::Unauthorized)?;
-    if credentials::has_active(&app.db, session.user).await? {
-        Ok(session)
-    } else {
-        Err(ApiError::Unauthorized)
-    }
-}
+pub struct SignedIn;
 
-// To add or revoke passkeys.
-pub struct FreshSession(pub UserId);
-
-impl FromRequestParts<Arc<App>> for FreshSession {
+impl FromRequestParts<Arc<App>> for SignedIn {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, ApiError> {
-        fresh_user(app, &parts.headers).await.map(FreshSession)
+        let SessionCookie(session) = SessionCookie::from_request_parts(parts, app).await?;
+        if credentials::has_active(&app.db, session.user).await? {
+            Ok(Self)
+        } else {
+            Err(ApiError::Unauthorized)
+        }
     }
 }
 
-async fn fresh_user(app: &App, headers: &HeaderMap) -> Result<UserId, ApiError> {
-    let session = signed_in(app, headers).await?;
-    session
-        .is_fresh(now_ms())
-        .then_some(session.user)
-        .ok_or(ApiError::Reauth)
+// Why statement did nothing: `why`, unless user is gone.
+async fn unless_gone(app: &App, user: UserId, why: ApiError) -> ApiError {
+    match credentials::has_active(&app.db, user).await {
+        Ok(true) => why,
+        Ok(false) => ApiError::Unauthorized,
+        Err(e) => e.into(),
+    }
 }

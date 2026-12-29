@@ -42,7 +42,9 @@ No third party, no place outside vault learns an alias:
 
 Device is user's own. Device protects what lies there (disk encryption, screen lock); encrypt only what server stores or relays.
 - Persist only in IndexedDB and localStorage. Stay unlocked (device switch, default on): unlock stores non-extractable CryptoKeys in IndexedDB (`kept`); page load reopens vault from them before first render. Delete on Lock, switch off, or 401 at reopen.
-- Stay unlocked off = device keeps nothing readable: fold and Recent in memory (`volatile`), each open downloads vault. Lock and switch off (any tab, `watch`) delete stored fold and Recent (`Vault.forget`); outbox stays (sealed rows).
+- Stay unlocked off = device keeps nothing readable: fold and Recent in memory (`volatile`), each open downloads vault. Lock and switch off (any tab, `watch`) delete stored fold and Recent (`Vault.forget`); outbox stays (sealed rows). Unlock with switch off deletes what a tab left behind that closed in middle of it.
+- Lock = this browser: every tab hears of it (`lockAll`). Screen goes first, so what is typed on it is saved as it goes; then `Vault.lock` waits for saves and sends them, 2 s at most; sign-out comes last. Sign-in in any tab waits for it (`alone`): all share one cookie, and late sign-out would delete new one.
+- What stays after Lock names nothing: last used account and pin = place in join order, never name (`local.ts`).
 
 ## 2. Stored vault keeps opening
 
@@ -65,7 +67,8 @@ Server order = only order, same on every device:
 
 Device store = copy. Server rows = truth; copy may vanish any time and is rebuilt, never migrated:
 - Device database `eider-vault-v2-<userId>`: `accounts`, `aliases` (one `Entry` per item: fields, set of its rows' IVs, `first` = server position of its first row; stores indexed by `first`, load reads index order, no sort), `meta` (head plus `SCHEMA`), `outbox`. Fold rebuilt from server when missing or built from other field set. Layout change = new database name (bump `v2`). Open runs `idb.tidy`: browser keeps one vault, every other Eider database deleted.
-- Stored vault shows at once and syncs behind (`Vault.opened`, fails only on 401); nothing stored = `Vault.open` waits for first sync, else empty vault would lie. Opening sync = first in `flushing`: tab never runs two syncs at once.
+- Stored vault shows at once and syncs behind; nothing stored = `Vault.open` waits for first sync, else empty vault would lie. Opening sync = first in `flushing`: tab never runs two syncs at once.
+- Other device may have changed anything: vault reads again when tab is looked at, network is back, or any request hears that session is over (`wake`). Server says 401 to vault itself = `Vault.over`: page locks, unsent rows wait for next unlock.
 - Sync: page folded, then changed entries, cursor, count saved in one IndexedDB transaction, only if head tag unchanged (`Replica.commit`). Never split. Empty page with same cursor writes nothing. Failed commit: next sync reloads. Refused cursor (400 `cursor`: secret changed, or cursor's row gone after restore) = reset once (`CursorRejected`). View = fold of server rows, then sent, then outbox.
 
 Client is someone else's software, value may be pasted from anywhere: honest one is never refused, never cut.
@@ -78,16 +81,16 @@ Client is someone else's software, value may be pasted from anywhere: honest one
 Server keeps no session or request state: what is not kept cannot leak or go stale.
 - Ceremonies, sessions, cursors, invites = signed tokens (`token.rs`): base64url(json ‖ 16-byte keyed BLAKE3 MAC), one key per purpose, optional expiry.
 - No users table: user = `user_id` on credential rows. Each invite use mints new user; invite reusable until expiry.
-- Session issued only right after passkey assertion, never refreshed; carries `iat`; cookie HttpOnly, SameSite=Strict, 30 days. Counts only while its user has active passkey: `Session` checks per request (`signed_in`); item routes take `SessionCookie` and their one statement checks (`items::page`, `items::append`), so page and save = one query each.
+- Session issued only right after passkey assertion, never refreshed; carries `iat`; cookie HttpOnly, SameSite=Strict, 30 days. Counts only while its user has active passkey. `SessionCookie` = not checked yet: handler's own statement finds nothing without active passkey, so one query; `unless_gone` then says why. `SignedIn` = checked with a query of its own, for relay, which has no statement.
 
 Passkey proves presence once, and change of passkeys needs fresh proof:
 - Answer signs in once: passkey row keeps issue time of newest challenge it answered (`last_challenge`), `credentials::answer` takes only newer, in one UPDATE, after signature check. Same rule in Nuthatch.
-- Add or revoke passkey needs session younger than `FRESH_TTL` (2 min, `FreshSession`). Reauth = ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps current session. One active passkey always remains. Browser's prompt = `PROMPT` (5 min), ceremony token = `CEREMONY_TTL` (10 min): new passkey can take two prompts.
+- Add or revoke passkey needs session younger than `FRESH_TTL` (2 min, `Session::is_fresh`). Reauth = ordinary sign-in with expected `user_id`; mismatch rejected before cookie issued. Failed or cancelled reauth keeps current session. One active passkey always remains. Browser's prompt = `PROMPT` (5 min), ceremony token = `CEREMONY_TTL` (10 min): new passkey can take two prompts.
 - Registration ceremony carries `Enroll`: new user (invite) or added passkey. New passkey signs nothing, so ceremony token alone never suffices: added one needs session of same user at finish, and `credentials::insert` takes it only while user has active passkey, new user's only while there is none.
 - Signature counters irrelevant (synced passkeys report 0). Never store, never check.
 
 Only `auth` builds identity:
-- `UserId` built only in `auth`; vault queries take `UserId`. `SessionCookie` = cookie alone, unchecked: only for handlers whose statement requires active passkey. `Asserted` built only by `verify_login`/`verify_registration`; cookie only via `issue_session(&Asserted)`. No new constructors outside `auth`; test-only ones behind `integration` feature.
+- `UserId` built only in `auth`; vault queries take `UserId`. `Asserted` built only by `verify_login`/`verify_registration`; cookie only via `issue_session(&Asserted)`. No new constructors outside `auth`; test-only ones behind `integration` feature.
 - Admin CLI `eider users list|delete` needs only `DATABASE_URL`. Strip control characters from passkey names before printing.
 
 ## 4. Every claim is checked
@@ -101,13 +104,18 @@ Only `auth` builds identity:
 - Done = every command under Commands passes.
 
 Here:
+- `docs/operations.md` names every setting and its default: unit test of `src/config.rs` sets each to its default, and to nothing, and expects no difference.
+- Whoever made a change is no witness of it. `e2e/`: browsers use released binary, and judge (`e2e/judge.mjs`) hears every request, opens stored rows with key of their owner's passkey, holds pages and answers against docs, looks for secrets on the wire, and does all that again after restart. Rule in docs changes = rule in judge changes, from docs, never from code.
+- Defect that a person can meet = flow in `e2e/`. Random use (`e2e/random.test.mjs`) finds what no flow thought of: it prints its seed, `SEED=` repeats its choices.
+- `e2e/old/` = vault as release of 2026-12-28 stored it, with test keys: it must open for ever. New stored format = add one beside it, never regenerate.
+- `tests/README.md` describes harnesses.
 - Models in `verify/` mirror code: TLA+ (`Sync`, `Revoke`), ProVerif (`vault`, `auth`, `relay`). Change auth flow, relay sealing, revoke SQL, page query or sync: update model same commit, run `verify/run.sh`. Each model keeps broken variant that must fail. Model may accept more than code, never less. `verify/README.md`: what proofs show and assume.
 - Time and input checks = small pure fn plus Kani harness plus `kani::cover!` (`fresh_at`, `expiry`, `live`, `split_tag`, `within_window`, `duck_local`).
 - Sync tests (`frontend/src/lib/sync.test.ts`, `frontend/src/idb.test.ts`) mirror `Sync.tla`.
 - `Address`, `Username` branded, built only via `address()`, `username()`. Username = `[a-z0-9_]` (DuckDuckGo extension's rule), alias local part = `[a-z0-9-]`; server checks same (`duck_local`).
 - Stand-ins for DuckDuckGo (tests, pictures, comments) answer as it does: private address = three English words, `amaze-gem-spider@duck.com`; personal = chosen name, `alice@duck.com`.
 - Integration tests share one database, run in parallel, need PostgreSQL 18+. Test that locks whole table (purge, TRUNCATE), or keeps transaction open while running other statements: hold `TABLES` first, else waits on itself.
-- `frontend/src/lib/` = pure core: imports nothing outside itself (npm fine), `.ts` extensions, runs under `node --test`. One test file per module (`x.test.ts` beside `x.ts`). e2e (`e2e/passkey.mjs`) only for what needs real browser, server or passkey.
+- `frontend/src/lib/` = pure core: imports nothing outside itself (npm fine), `.ts` extensions, runs under `node --test`. One test file per module (`x.test.ts` beside `x.ts`).
 - UI change: look at it at 390 and 760 px, light and dark, before commit.
 
 ## 5. Request does only needed work
@@ -119,7 +127,8 @@ Here:
 
 Here:
 - Bounds. Server: page O(limit + log rows), save O(log rows), one query each. Client: open O(items), sync O(new rows), update O(changed) beyond one copy of alias list; never O(aliases × anything).
-- Page = one statement: passkey check, cursor check, rows (`items::page`). `limit + 1` rows say `more`. Ends at `PAGE_ROWS` (1000) or once `PAGE_BYTES` (1 MiB) came before next row; first row always fits; cut row's ciphertext never read.
+- Query = one round trip: pool tests connection only after a second of idleness (`db::connect`). `requests_ask_the_database_no_more_than_they_must` counts them for each request: more = decide, then change number there.
+- Page = one statement: passkey check, cursor check, rows (`items::page`), and one row of answer, since each row costs sqlx about 5,000 instructions. `limit + 1` rows say `more`. Ends at `PAGE_ROWS` (1000) or once `PAGE_BYTES` (1 MiB) came before next row; first row always fits; cut row's ciphertext never read.
 - Every query uses index: `credentials` PK `id` (unique across users, per WebAuthn), `credentials_user`, `items` PK (`user_id`, `seq`). New query: EXPLAIN on seeded data (20k users, 400k rows) must show index use; new index only if plan needs one.
 - `Folded` keeps display lists (`Shelf`) in step with fold: k rows O(k); view O(pending) plus one copy of alias list; alias counts per account kept, not counted. Change replaces `Entry`, never edits it (only `ivs` grows in place); display object made once per entry, so unchanged item keeps its object and memo rows skip redraw. Item completing after later ones joined rebuilds shelf; pending save completing server item shows at its first row. `vault.test.ts` checks shelves against plain rebuild on random rows. `Vault` rebuilds view only when base, sent or outbox content changed.
 - `go`, `amend` keep identity, so memo rows skip redraw.
@@ -139,7 +148,8 @@ Here:
 
 Here:
 - Image holds `/eider` and CA bundle, one layer, uid 65532.
-- Settings in `src/config.rs`.
+- Settings in `config.rs`, read through `Settings` (`settings.rs`), one method per kind; empty = unset.
+- File that Lynx, Serval and Eider share says so in its first line: change it in all three.
 - Copies that change together: Rust version in `rust-toolchain.toml`, `Cargo.toml` `rust-version`, `Dockerfile`; shapes in `src/emblem.tsx` and `icon/mark.svg` (test compares; icon regenerated = check `Emblem` too).
 
 ## 7. Interface is calm, exact, consistent
@@ -181,8 +191,9 @@ Here, behavior:
 - Archive hides, nothing more: no DuckDuckGo call, archived aliases still forward. Alias and account archive independently: archived account leaves picker and account list; its aliases stay as they are. Archived items = own screen behind last row of list (`Folder`). Search covers them. All accounts archived: Create says so, links to them.
 - Recent (Create) = addresses made on this device, never vault order; rows show vault's current Site, archived drop out.
 - Status tag = alias `active`, DuckDuckGo's last answer, static. Set only by Create (`true`), deactivate, reactivate. Menu offers neither when alias not on account.
-- Opinionated behavior = per-device preference with control in Settings "This browser"; never synced, never vault data. `local.ts` keys: `stay`, `prompt`, `sites`, `archive` (on unless "off"); `returning` (prompt on load, not after Lock; dismissed prompt leaves button, no error); `account.<userId>` (last used here); `pin.<userId>` (fixed default; use then not remembered); `recent` (Recent list, `lib/recent.ts`: last 3 addresses made here, one user; open drops another user's).
-- Fields on alias and account pages uncontrolled; synced value replaces shown one unless field has focus (`useSynced`).
+- Opinionated behavior = per-device preference with control in Settings "This browser"; never synced, never vault data. `local.ts` keys: `stay`, `prompt`, `sites`, `archive` (on unless "off"); `returning` (prompt on load, not after Lock; dismissed prompt leaves button, no error); `account.<userId>` (last used here), `pin.<userId>` (fixed default; use then not remembered), both as place in join order; `recent` (Recent list, `lib/recent.ts`: last 3 addresses made here, one user; open drops another user's).
+- Fields on alias and account pages uncontrolled (`useField`). Typed value is saved when field, screen or tab is left. Synced value replaces shown one unless field has focus. Field that only had focus saves nothing: other device may have changed it.
+- Key that calls to DuckDuckGo are sealed to: read when Site field gets focus, asked again after a failure (`relay.ts`), else one lost answer blocks every new alias.
 - Site check (switch `sites`, default on): Site must be what browser accepts as host of `https://<site>/` (`webAddress`). Pasted link keeps host; stored as typed, lowercased, never parser's rewrite (no punycode). Only edits made on this device checked, on blur or Create, never while typing; synced values shown as is. Empty allowed. Off = free text, no cleanup.
 - Write from alias: DuckDuckGo relay address `recipient_at_domain_alias@duck.com` (`replyAddress`) via `mailto()`. Mail must leave from account's forwarding inbox; say so.
 
@@ -193,7 +204,7 @@ cargo fmt --all -- --check
 cargo clippy --all-features --all-targets -- -D warnings
 DATABASE_URL=postgres://eider:eider@localhost:5432/eider cargo test --features integration
 cd frontend && npm ci && npm run verify          # lint, test, build
-EIDER_URL=http://localhost:8080 EIDER_INVITE=$(eider invite) npm run e2e   # passkey flow, virtual authenticator
+cargo build --release && (cd e2e && npm ci) && node --test 'e2e/*.test.mjs'  # people with browsers
 PROVERIF=... TLA2TOOLS=... verify/run.sh         # parts sync, revoke, proverif, kani; all by default
 ```
 
@@ -203,6 +214,7 @@ Cargo embeds `frontend/dist` as built: run `npm run build` first, else server se
 
 | Path | Concern |
 |---|---|
+| `src/config.rs`, `src/settings.rs` | Every setting; how settings are read |
 | `src/token.rs` | Every signed token |
 | `src/keys.rs` | All server keys, derived from `EIDER_SERVER_SECRET` |
 | `src/seal.rs` | HPKE open of sealed relay fields, sealed replies |
@@ -214,6 +226,8 @@ Cargo embeds `frontend/dist` as built: run `npm run build` first, else server se
 | `frontend/src/lib/` | Pure core: crypto, sealing, vault model, sync, trail |
 | `frontend/src/` | Runtime: API client, passkeys, relay, encrypted sync |
 | `frontend/src/ui/` | Screens |
+| `e2e/` | End-to-end tests: `world.mjs` (server, proxy, browsers), `duck.mjs` (DuckDuckGo), `passkeys.mjs` (a passkey provider), `judge.mjs`, `app.mjs` (what a person does on page), flows |
+| `tests/` | Integration tests |
 | `verify/` | Proofs; `run.sh` runs each part with its broken variants; CI runs parts in parallel |
 | `frontend/icon/mark.svg` | Only icon source; `frontend/icon/icons.sh` regenerates `public/` |
 

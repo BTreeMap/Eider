@@ -3,8 +3,8 @@ import { Globe } from "lucide-react";
 import { Button, Choice, CopyButton, Empty, InPlace, Made, SIZE, Tile, tooLong } from "noiseless";
 import { eider } from "../emblem.tsx";
 import { NOT_WEB_ADDRESS, webAddress } from "../lib/site.ts";
-import { address, type Address } from "../lib/vault.ts";
-import { isOn, noteRecent, recall, recent, remember } from "../local.ts";
+import { address, type Address, type Username } from "../lib/vault.ts";
+import { isOn, noteRecent, recallAccount, recent, rememberAccount } from "../local.ts";
 import { ddg } from "../relay.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { AliasList } from "./AliasList.tsx";
@@ -14,14 +14,15 @@ import type { Go } from "./view.ts";
 export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: Go }) {
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
     // Per browser: phone and laptop may differ.
-    const memory = `account.${vault.keys.userId}`;
-    const [pinned] = useState(() => recall(`pin.${vault.keys.userId}`));
-    const [picked, setPicked] = useState(() => pinned ?? recall(memory));
+    const { userId } = vault.keys;
+    const [pinned] = useState(() => recallAccount("pin", userId, snap.accounts));
+    const [picked, setPicked] = useState(() => pinned ?? recallAccount("account", userId, snap.accounts));
+    const used = (name: Username) => void (pinned || rememberAccount("account", userId, snap.accounts, name));
     const [label, setLabel] = useState("");
     const [strict] = useState(() => isOn("sites"));
     const site = strict ? webAddress(label) : label.trim();
     const [made, setMade] = useState<{ address: Address; site: string } | null>(null);
-    const [mine, setMine] = useState(() => recent(vault.keys.userId));
+    const [mine, setMine] = useState(() => recent(userId));
     const { busy, error, run, clear } = useAction();
     const account = accounts.find((a) => a.username === picked) ?? accounts[0];
 
@@ -54,15 +55,14 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
     };
     const create = (e: FormEvent) => {
         e.preventDefault();
-        if (busy) return;
         void run(async () => {
             const site = check();
             const raw = await ddg.generate(account.token);
             const fresh = address(raw);
             if (!fresh) throw new Error(`Unexpected alias: ${raw}`);
             await vault.save({ alias: fresh, set: { account: account.username, created: Date.now(), label: site, active: true } });
-            if (!pinned) remember(memory, account.username);
-            setMine(noteRecent(vault.keys.userId, fresh));
+            used(account.username);
+            setMine(noteRecent(userId, fresh));
             setMade({ address: fresh, site });
             setLabel("");
         });
@@ -85,6 +85,7 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
                                 aria-label="Site"
                                 placeholder="Site"
                                 value={label}
+                                onFocus={ddg.prepare}
                                 onChange={(e) => setLabel(e.target.value)}
                                 onBlur={() => {
                                     if (site) setLabel(site);
@@ -106,8 +107,9 @@ export function Create({ vault, snap, go }: { vault: Vault; snap: Snapshot; go: 
                                 shown={`${account.username}@duck.com`}
                                 value={account.username}
                                 onChange={(e) => {
-                                    setPicked(e.target.value);
-                                    if (!pinned) remember(memory, e.target.value);
+                                    const name = e.target.value as Username;
+                                    setPicked(name);
+                                    used(name);
                                 }}
                             >
                                 {accounts.map((a) => (

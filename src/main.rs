@@ -4,13 +4,14 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 
-use eider::app::{App, relay_limiter};
+use eider::app::{App, RelayLimit};
 use eider::auth::{Invite, webauthn};
-use eider::config::{Config, secret_from_env};
+use eider::config::{self, Config};
 use eider::ddg::Ddg;
 use eider::keys::Keys;
-use eider::{api, db};
+use eider::{api, db, settings};
 
 // musl malloc: one lock for all threads.
 #[global_allocator]
@@ -67,7 +68,7 @@ async fn main() -> Result<()> {
     match Cli::parse().command.unwrap_or(Command::Serve) {
         Command::Serve => serve(Config::from_env()?).await,
         Command::Invite { hours } => {
-            let keys = Keys::derive(&secret_from_env()?);
+            let keys = Keys::derive(config::secret(&settings::from_env())?.as_bytes());
             println!(
                 "{}",
                 keys.invite
@@ -80,7 +81,7 @@ async fn main() -> Result<()> {
 }
 
 async fn users(command: Users) -> Result<()> {
-    let url = std::env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
+    let url = settings::from_env().required("DATABASE_URL")?;
     let db = db::connect(&url, 1)
         .await
         .context("connect to PostgreSQL")?;
@@ -132,22 +133,38 @@ async fn serve(config: Config) -> Result<()> {
         .context("connect to PostgreSQL")?;
     let app = Arc::new(App {
         db,
-        keys: Keys::derive(&config.secret),
+        keys: Keys::derive(config.secret.as_bytes()),
         webauthn: webauthn(&config.rp_id, &config.origin)?,
         ddg: Ddg::new(DDG_BASE.parse()?),
-        relay_limit: relay_limiter(),
+        relay_limit: RelayLimit::default(),
         origin: config.origin.origin().ascii_serialization(),
         secure_cookie: config.origin.scheme() == "https",
     });
     let listener = TcpListener::bind(config.listen_addr)
         .await
         .with_context(|| format!("bind {}", config.listen_addr))?;
-    tracing::info!(version = VERSION, addr = %config.listen_addr, rp_id = %config.rp_id, origin = %app.origin, "listening");
-    axum::serve(listener, api::router(app))
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    let addr = listener.local_addr()?;
+    tracing::info!(version = VERSION, %addr, rp_id = %config.rp_id, origin = %app.origin, "listening");
+    let (stop, stopped) = watch::channel(false);
+    tokio::spawn(async move {
+        shutdown().await;
+        let _ = stop.send(true);
+    });
+    let stopping = |mut stop: watch::Receiver<bool>| async move {
+        let _ = stop.wait_for(|stop| *stop).await;
+    };
+    let server =
+        axum::serve(listener, api::router(app)).with_graceful_shutdown(stopping(stopped.clone()));
+    // Request that never ends must not hold up a restart.
+    tokio::select! {
+        served = server => served?,
+        () = async { stopping(stopped).await; tokio::time::sleep(GRACE).await } => {}
+    }
     Ok(())
 }
+
+// Docker kills after 10 seconds.
+const GRACE: Duration = Duration::from_secs(3);
 
 async fn shutdown() {
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())

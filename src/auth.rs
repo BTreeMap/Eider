@@ -153,6 +153,13 @@ pub fn registration_state(
     }
 }
 
+pub enum Login {
+    Done(Asserted),
+    NotSigned,
+    // Passkey answered this challenge before, or a newer one.
+    Late,
+}
+
 // Credential row names its owner.
 pub async fn verify_login(
     db: &PgPool,
@@ -160,12 +167,17 @@ pub async fn verify_login(
     (state, iat): (DiscoverableAuthentication, u64),
     credential: &PublicKeyCredential,
     active: &Active,
-) -> Result<Option<Asserted>, sqlx::Error> {
-    let signed = webauthn
-        .finish_discoverable_authentication_v2(credential, state, active.passkey())
-        .is_ok();
-    let accepted = signed && credentials::answer(db, active.passkey(), iat).await?;
-    Ok(accepted.then_some(Asserted(UserId(active.user_id()))))
+) -> Result<Login, sqlx::Error> {
+    let signed =
+        webauthn.finish_discoverable_authentication_v2(credential, state, active.passkey());
+    if signed.is_err() {
+        return Ok(Login::NotSigned);
+    }
+    Ok(if credentials::answer(db, active.passkey(), iat).await? {
+        Login::Done(Asserted(UserId(active.user_id())))
+    } else {
+        Login::Late
+    })
 }
 
 pub fn verify_registration(

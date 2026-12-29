@@ -10,15 +10,16 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use webauthn_rs::prelude::{
-    CreationChallengeResponse, CredentialID, PublicKeyCredential, RegisterPublicKeyCredential,
+    CreationChallengeResponse, PublicKeyCredential, RegisterPublicKeyCredential,
     RequestChallengeResponse,
 };
 
 use super::sent::{BEFORE_SIGN_IN, Sent};
-use super::{ApiError, FreshSession, Session, fresh_user};
+use super::{ApiError, SessionCookie, unless_gone};
 use crate::app::App;
 use crate::auth::{self, Asserted, Enroll, session_cookie};
 use crate::db::credentials;
+use crate::token::now_ms;
 
 const MAX_WRAPPED_LEN: usize = 512;
 const MAX_LABEL_LEN: usize = 256;
@@ -40,18 +41,24 @@ pub async fn register_start(
     headers: HeaderMap,
     Sent(req): Sent<RegisterStart, BEFORE_SIGN_IN>,
 ) -> Result<Json<RegisterOptions>, ApiError> {
-    let (user, enroll) = match req.invite {
-        Some(invite) => (
-            auth::new_user(&app.keys.invite, &invite).ok_or(ApiError::Unauthorized)?,
-            Enroll::NewUser,
-        ),
-        None => (fresh_user(&app, &headers).await?, Enroll::AddPasskey),
+    let (user, enroll, exclude) = match req.invite {
+        Some(invite) => {
+            let user = auth::new_user(&app.keys.invite, &invite).ok_or(ApiError::Unauthorized)?;
+            (user, Enroll::NewUser, Vec::new())
+        }
+        None => {
+            let session =
+                auth::session(&headers, &app.keys.session).ok_or(ApiError::Unauthorized)?;
+            let theirs = credentials::active_ids(&app.db, session.user).await?;
+            if theirs.is_empty() {
+                return Err(ApiError::Unauthorized);
+            }
+            if !session.is_fresh(now_ms()) {
+                return Err(ApiError::Reauth);
+            }
+            (session.user, Enroll::AddPasskey, theirs)
+        }
     };
-    let exclude: Vec<CredentialID> = credentials::active_passkeys(&app.db, user)
-        .await?
-        .iter()
-        .map(|p| p.cred_id().clone())
-        .collect();
     let name = format!("eider-{}", &user.uuid().simple().to_string()[..8]);
     let (options, state) = app
         .webauthn
@@ -161,9 +168,12 @@ pub async fn login_finish(
     let active = credentials::active(&app.db, user, cred_id)
         .await?
         .ok_or(ApiError::Unauthorized)?;
-    let asserted = auth::verify_login(&app.db, &app.webauthn, state, &req.credential, &active)
-        .await?
-        .ok_or(ApiError::Unauthorized)?;
+    let login = auth::verify_login(&app.db, &app.webauthn, state, &req.credential, &active).await?;
+    let asserted = match login {
+        auth::Login::Done(asserted) => asserted,
+        auth::Login::NotSigned => return Err(ApiError::Unauthorized),
+        auth::Login::Late => return Err(ApiError::BadRequest("ceremony")),
+    };
     let body = LoggedIn {
         user_id: asserted.user().uuid(),
         wrapped_dek: active.into_wrapped_dek(),
@@ -180,19 +190,28 @@ pub async fn logout(State(app): State<Arc<App>>) -> impl IntoResponse {
 
 pub async fn credentials(
     State(app): State<Arc<App>>,
-    Session(user): Session,
+    SessionCookie(session): SessionCookie,
 ) -> Result<Json<Vec<credentials::Listed>>, ApiError> {
-    Ok(Json(credentials::list(&app.db, user).await?))
+    let all = credentials::list(&app.db, session.user).await?;
+    if all.iter().all(|c| c.revoked_ms.is_some()) {
+        return Err(ApiError::Unauthorized);
+    }
+    Ok(Json(all))
 }
 
 pub async fn revoke(
     State(app): State<Arc<App>>,
-    FreshSession(user): FreshSession,
+    SessionCookie(session): SessionCookie,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    match credentials::revoke(&app.db, user, &credential_id(&id)?).await? {
+    if !session.is_fresh(now_ms()) {
+        return Err(unless_gone(&app, session.user, ApiError::Reauth).await);
+    }
+    match credentials::revoke(&app.db, session.user, &credential_id(&id)?).await? {
         credentials::Revoked::Done => Ok(StatusCode::NO_CONTENT),
-        credentials::Revoked::NotFound => Err(ApiError::NotFound),
+        credentials::Revoked::NotFound => {
+            Err(unless_gone(&app, session.user, ApiError::NotFound).await)
+        }
         credentials::Revoked::LastActive => Err(ApiError::BadRequest("last_passkey")),
     }
 }
@@ -205,15 +224,15 @@ pub struct Rename {
 // Label gives no access: ordinary session will do.
 pub async fn rename(
     State(app): State<Arc<App>>,
-    Session(user): Session,
+    SessionCookie(session): SessionCookie,
     Path(id): Path<String>,
     Sent(req): Sent<Rename>,
 ) -> Result<StatusCode, ApiError> {
     let label = label(&req.label)?;
-    if credentials::rename(&app.db, user, &credential_id(&id)?, label).await? {
+    if credentials::rename(&app.db, session.user, &credential_id(&id)?, label).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::NotFound)
+        Err(unless_gone(&app, session.user, ApiError::NotFound).await)
     }
 }
 

@@ -1,7 +1,7 @@
 import { memo, useState, type FormEvent, type ReactNode } from "react";
 import { AtSign, KeyRound, Pencil } from "lucide-react";
 import { Button, CopyIconButton, InPlace, Menu, MenuItem, Tile } from "noiseless";
-import { signIn, username, type Account, type Username } from "../lib/vault.ts";
+import { signIn, username, type Account, type Fresh, type Username } from "../lib/vault.ts";
 import { ddg } from "../relay.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { Folder } from "./Folder.tsx";
@@ -32,7 +32,7 @@ export function Accounts({ vault, snap, view, go }: { vault: Vault; snap: Snapsh
     }
     return (
         <>
-            <SignIn vault={vault} snap={snap} autoFocus={view.adding ?? false} onDone={view.adding ? () => go({ page: "create" }) : undefined} />
+            <SignIn vault={vault} autoFocus={view.adding ?? false} onDone={view.adding ? () => go({ page: "create" }) : undefined} />
             {all.length > 0 && (
                 <section className="group">
                     <h2>Accounts</h2>
@@ -72,13 +72,13 @@ const AccountRow = memo(function AccountRow({ vault, account: a, aliases, go }: 
 type Step = { kind: "username" } | { kind: "passphrase"; username: Username } | { kind: "token"; username: Username };
 
 // Adds new account, refreshes known one's token.
-function SignIn({ vault, snap, autoFocus, onDone }: { vault: Vault; snap: Snapshot; autoFocus: boolean; onDone?: () => void }) {
+function SignIn({ vault, autoFocus, onDone }: { vault: Vault; autoFocus: boolean; onDone?: () => void }) {
     const [step, setStep] = useState<Step>({ kind: "username" });
     const [input, setInput] = useState("");
     const [secret, setSecret] = useState("");
     const { busy, error, run, clear } = useAction();
     const name = username(input);
-    const store = (fresh: Pick<Account, "username" | "token" | "email">) => vault.save(signIn(fresh));
+    const store = (fresh: Fresh) => vault.save(signIn(fresh));
     const to = (next: Step) => {
         setStep(next);
         setSecret("");
@@ -87,7 +87,6 @@ function SignIn({ vault, snap, autoFocus, onDone }: { vault: Vault; snap: Snapsh
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
-        if (busy) return;
         void run(async () => {
             if (step.kind === "username") {
                 if (!input) return;
@@ -100,7 +99,7 @@ function SignIn({ vault, snap, autoFocus, onDone }: { vault: Vault; snap: Snapsh
                 const a = await ddg.login(step.username, secret);
                 await store({ username: username(a.username) ?? step.username, token: a.access_token, email: a.email });
             } else {
-                await store({ username: step.username, token: secret.trim(), email: snap.accounts.get(step.username)?.email ?? "" });
+                await store({ username: step.username, token: secret.trim() });
             }
             to({ kind: "username" });
             setInput("");

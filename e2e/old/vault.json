@@ -1,0 +1,87 @@
+{
+ "secret": "a secret for tests only, 32 characters or more",
+ "keychain": [
+  {
+   "id": "YU7DQV9517-JKGhapkD8sHjmXfhdKEkSBu-ZY0LwR5o",
+   "rpId": "localhost",
+   "user": "oLPUMkoCSwiWPHtG9LBUhA",
+   "name": "eider-a0b3d432",
+   "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgD8O-fXBepe23B4OiE25JgYzw2GCdicLv-0E2csrERrihRANCAARBsnPlZ5bW1YMCmkfj_Yx4oPFZX5bj8IhRmobGJMPs02p2KioocV1X_BfL5KnqHYgswlMvO73Hxg89DmuN--9P",
+   "secret": "RWiLFjo4UrJdDUY7KlFg9mdVFDS5z_GOiJb6PohnUps"
+  }
+ ],
+ "google": [
+  {
+   "id": "bjgg_QykSZOtqnSVsfPzzqDnTDfn0wE1l5N06kv1C70",
+   "rpId": "localhost",
+   "user": "oLPUMkoCSwiWPHtG9LBUhA",
+   "name": "eider-a0b3d432",
+   "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg9TUYTuBFQiIA1gLKwMHPvbjDOzvem14z5OouJZuoTDKhRANCAAQ4alSPaL3-80uLtU3StsfG7jcN7ejE9K4aLV6le59UdL7zYZyH6yR-wL50mEupjYQ-Fft_RObO5aLCIR9po4Ag",
+   "secret": "rKXzS4IxbcXZ8Em-aRA0gJjJqu6QY_yXqPFEO4BVeNs"
+  }
+ ],
+ "duck": {
+  "accounts": [
+   [
+    "ann",
+    {
+     "inbox": "ann@example.org",
+     "token": "56f604dc3f8a4f249b59ec89cd1b1757",
+     "session": "8c7e20a2-0d3a-4aa2-a6ae-827ab0c34a2e"
+    }
+   ],
+   [
+    "ann_work",
+    {
+     "inbox": "ann_work@example.org",
+     "token": "6864ed56fc054aa6a413fc2c60add521",
+     "session": "e826da50-6740-4902-a363-4c8eab602ee7"
+    }
+   ],
+   [
+    "joe",
+    {
+     "inbox": "joe@example.org",
+     "token": "8ede070dd13d4915b83bf3250598f8a8"
+    }
+   ]
+  ],
+  "addresses": [
+   [
+    "quiet-moss-lunar",
+    {
+     "account": "ann",
+     "active": true
+    }
+   ],
+   [
+    "spider-grove-umber",
+    {
+     "account": "ann",
+     "active": false
+    }
+   ],
+   [
+    "gem-river-heron",
+    {
+     "account": "ann",
+     "active": true
+    }
+   ],
+   [
+    "amaze-amaze-iris",
+    {
+     "account": "ann_work",
+     "active": true
+    }
+   ],
+   [
+    "zephyr-raven-quartz",
+    {
+     "account": "ann_work",
+     "active": true
+    }
+   ]
+  ]
+ }
+}

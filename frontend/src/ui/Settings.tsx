@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Archive, AtSign, Download, Fingerprint, Globe, KeyRound, Laptop, LockOpen, Pencil, Plus, Smartphone, Trash2, type LucideIcon } from "lucide-react";
-import { answers, Choice, day, IconButton, InPlace, Menu, MenuItem, Note, Tile, Unread, Unroll, useAnswer, useConfirm } from "noiseless";
+import { Choice, day, IconButton, InPlace, Menu, MenuItem, Note, Tile, Unread, Unroll, useAnswer, useConfirm } from "noiseless";
 import { eider } from "../emblem.tsx";
 import { kept } from "../idb.ts";
 import { aliasesCsv } from "../lib/export.ts";
-import { forget, isOn, recall, remember, setOn, type Switch } from "../local.ts";
-import { PASSKEYS, type Passkey } from "../passkeys.ts";
+import type { Username } from "../lib/vault.ts";
+import { isOn, recallAccount, rememberAccount, setOn, type Switch } from "../local.ts";
+import { changing, PASSKEYS, type Passkey } from "../passkeys.ts";
 import * as session from "../session.ts";
 import type { Snapshot, Vault } from "../vault.ts";
 import { useAction } from "./useAction.ts";
@@ -30,10 +31,6 @@ function Passkeys({ vault }: { vault: Vault }) {
     const { value: passkeys, error: unread } = answer;
     const { busy, error, run } = useAction();
     const active = passkeys?.filter((c) => c.revoked_ms === null).length;
-    const add = async () => {
-        await session.addPasskey(vault.keys);
-        await answers.again(PASSKEYS);
-    };
     return (
         <section className="group">
             <div className="line">
@@ -43,7 +40,7 @@ function Passkeys({ vault }: { vault: Vault }) {
                     </InPlace>
                 </h2>
                 <span className="ends">
-                    <IconButton label="Add passkey" icon={Plus} busy={busy} onClick={() => run(add)} />
+                    <IconButton label="Add passkey" icon={Plus} busy={busy} onClick={() => run(() => changing(session.addPasskey(vault.keys)))} />
                 </span>
             </div>
             {answer.tag === "failed" ? (
@@ -69,19 +66,14 @@ function Row({ vault, passkey: { id, label, created_ms, revoked_ms }, isOnly }: 
     const [renaming, setRenaming] = useState(false);
     const [question, confirm] = useConfirm();
 
-    const change = (work: () => Promise<void>) =>
-        run(async () => {
-            await work();
-            await answers.again(PASSKEYS);
-        });
     const remove = async () => {
         const ask = { mark: <Tile id={id} icon={iconOf(label)} large />, title: `Remove ${label}?`, body: "This passkey will no longer unlock your vault.", action: "Remove", danger: true };
-        if (await confirm(ask)) void change(() => session.revokePasskey(vault.keys, id));
+        if (await confirm(ask)) void run(() => changing(session.revokePasskey(vault.keys, id)));
     };
     const rename = (typed: string) => {
         setRenaming(false);
         const to = typed.trim();
-        if (to && to !== label) void change(() => session.renamePasskey(id, to));
+        if (to && to !== label) void run(() => changing(session.renamePasskey(id, to)));
     };
     return (
         <li className={revoked_ms === null ? "row" : "row off"}>
@@ -138,8 +130,8 @@ const SWITCHES: readonly { name: Switch; icon: LucideIcon; label: string; hint?:
 // This browser only.
 function Browser({ vault, snap }: { vault: Vault; snap: Snapshot }) {
     const [on, setAll] = useState(() => Object.fromEntries(SWITCHES.map(({ name }) => [name, isOn(name)])) as Record<Switch, boolean>);
-    const pinKey = `pin.${vault.keys.userId}`;
-    const [pin, setPin] = useState(() => recall(pinKey) ?? "");
+    const { userId } = vault.keys;
+    const [pin, setPin] = useState(() => recallAccount("pin", userId, snap.accounts));
     const accounts = [...snap.accounts.values()].filter((a) => !a.archived);
     const pinned = accounts.find((a) => a.username === pin);
     const toggle = (name: Switch) => {
@@ -169,9 +161,9 @@ function Browser({ vault, snap }: { vault: Vault; snap: Snapshot }) {
                             shown={pinned ? `${pinned.username}@duck.com` : "Last used"}
                             value={pinned?.username ?? ""}
                             onChange={(e) => {
-                                setPin(e.target.value);
-                                if (e.target.value) remember(pinKey, e.target.value);
-                                else forget(pinKey);
+                                const name = (e.target.value || null) as Username | null;
+                                setPin(name);
+                                rememberAccount("pin", userId, snap.accounts, name);
                             }}
                         >
                             <option value="">Last used</option>

@@ -73,7 +73,7 @@ impl IntoResponse for ApiError {
             ApiError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ApiError::Upstream(_) => StatusCode::BAD_GATEWAY,
             ApiError::Internal(e) => {
-                tracing::error!(error = %e, "internal");
+                tracing::error!(error = format!("{e:#}"), "internal");
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };

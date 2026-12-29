@@ -9,7 +9,7 @@ import { AliasTile } from "./AliasTile.tsx";
 import { nameOf } from "./names.ts";
 import { useAction } from "./useAction.ts";
 import { useAlias } from "./useAlias.tsx";
-import { useSynced } from "./useSynced.ts";
+import { useField } from "./useField.ts";
 import type { View } from "./view.ts";
 import { Write } from "./Write.tsx";
 
@@ -23,20 +23,18 @@ function Loaded({ vault, snap, alias: a, writeFirst }: { vault: Vault; snap: Sna
     const { error, question, items } = useAlias(vault, a, account);
     const [naming, noting] = [useAction(), useAction()];
     const [writing, setWriting] = useState(writeFirst);
-    const site = useSynced<HTMLInputElement>(a.label);
-    const notes = useSynced<HTMLTextAreaElement>(a.notes);
     const strict = isOn("sites");
 
     // Only edits made here are checked, synced value shows as it is.
-    const saveSite = (field: HTMLInputElement) => {
-        if (field.value === a.label) return naming.clear();
+    const site = useField<HTMLInputElement>(a.label, (field) => {
         void naming.run(async () => {
             const label = strict ? webAddress(field.value) : field.value.trim();
             if (label === null) throw new Error(NOT_WEB_ADDRESS);
             field.value = label;
             if (label !== a.label) await vault.save({ alias: a.address, set: { label } });
         });
-    };
+    });
+    const notes = useField<HTMLTextAreaElement>(a.notes, ({ value }) => void noting.run(() => vault.save({ alias: a.address, set: { notes: value } })));
 
     return (
         <>
@@ -68,14 +66,15 @@ function Loaded({ vault, snap, alias: a, writeFirst }: { vault: Vault; snap: Sna
                         <span>Site</span>
                         <InPlace error={naming.error}>
                             <input
-                                ref={site}
+                                {...site}
                                 aria-label="Site"
-                                defaultValue={a.label}
                                 aria-invalid={Boolean(naming.error)}
                                 onChange={naming.clear}
-                                onBlur={(e) => saveSite(e.currentTarget)}
                                 onKeyDown={(e) => {
-                                    if (e.key === "Escape") e.currentTarget.value = a.label;
+                                    if (e.key === "Escape") {
+                                        e.currentTarget.value = a.label;
+                                        naming.clear();
+                                    }
                                     if (e.key === "Escape" || e.key === "Enter") e.currentTarget.blur();
                                 }}
                                 autoCapitalize={strict ? "none" : undefined}
@@ -87,13 +86,11 @@ function Loaded({ vault, snap, alias: a, writeFirst }: { vault: Vault; snap: Sna
                         <span>Notes</span>
                         <InPlace error={noting.error}>
                             <textarea
-                                ref={notes}
+                                {...notes}
                                 aria-label="Notes"
                                 rows={2}
-                                defaultValue={a.notes}
                                 aria-invalid={Boolean(noting.error)}
                                 onChange={noting.clear}
-                                onBlur={({ target: { value } }) => value !== a.notes && noting.run(() => vault.save({ alias: a.address, set: { notes: value } }))}
                             />
                         </InPlace>
                     </label>

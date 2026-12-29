@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::Json;
 use axum::extract::State;
@@ -9,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::sent::Sent;
-use super::{ApiError, Session};
+use super::{ApiError, SignedIn};
 use crate::app::App;
 use crate::seal::{ReplyKey, SealError};
 use crate::token::now_ms;
@@ -54,7 +55,10 @@ fn open<T: DeserializeOwned>(
 }
 
 fn admit(app: &App) -> Result<(), ApiError> {
-    app.relay_limit.check().map_err(|_| ApiError::RateLimited)
+    app.relay_limit
+        .admits(Instant::now())
+        .then_some(())
+        .ok_or(ApiError::RateLimited)
 }
 
 // Clocks differ, either way.
@@ -83,7 +87,7 @@ pub struct LoginLink {
 
 pub async fn login_link(
     State(app): State<Arc<App>>,
-    _: Session,
+    _: SignedIn,
     Sent(req): Sent<LoginLink>,
 ) -> Result<axum::http::StatusCode, ApiError> {
     admit(&app)?;
@@ -109,7 +113,7 @@ pub struct Sealed {
 
 pub async fn login(
     State(app): State<Arc<App>>,
-    _: Session,
+    _: SignedIn,
     Sent(req): Sent<Login>,
 ) -> Result<Json<Sealed>, ApiError> {
     admit(&app)?;
@@ -138,7 +142,7 @@ pub struct Generated {
 
 pub async fn generate(
     State(app): State<Arc<App>>,
-    _: Session,
+    _: SignedIn,
     Sent(req): Sent<Generate>,
 ) -> Result<Json<Generated>, ApiError> {
     admit(&app)?;
@@ -167,7 +171,7 @@ pub struct StatusBody {
 
 pub async fn status(
     State(app): State<Arc<App>>,
-    _: Session,
+    _: SignedIn,
     Sent(req): Sent<StatusReq>,
 ) -> Result<Json<StatusBody>, ApiError> {
     admit(&app)?;

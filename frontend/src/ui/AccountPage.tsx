@@ -4,7 +4,7 @@ import type { Snapshot, Vault } from "../vault.ts";
 import { addressOf, countOf } from "./names.ts";
 import { useAccount } from "./useAccount.tsx";
 import { useAction } from "./useAction.ts";
-import { useSynced } from "./useSynced.ts";
+import { useField } from "./useField.ts";
 import type { View } from "./view.ts";
 
 export function AccountPage({ vault, snap, view }: { vault: Vault; snap: Snapshot; view: Extract<View, { page: "account" }> }) {
@@ -16,7 +16,7 @@ export function AccountPage({ vault, snap, view }: { vault: Vault; snap: Snapsho
 function Loaded({ vault, account: a, aliases }: { vault: Vault; account: Account; aliases: number }) {
     const { error, question, items } = useAccount(vault, a);
     const saving = useAction();
-    const notes = useSynced<HTMLTextAreaElement>(a.label);
+    const notes = useField<HTMLTextAreaElement>(a.label, ({ value }) => void saving.run(() => vault.save({ account: a.username, set: { label: value } })));
     return (
         <>
             <section className="group">
@@ -50,13 +50,11 @@ function Loaded({ vault, account: a, aliases }: { vault: Vault; account: Account
                     <span>Notes</span>
                     <InPlace error={saving.error}>
                         <textarea
-                            ref={notes}
+                            {...notes}
                             aria-label="Notes"
                             rows={2}
-                            defaultValue={a.label}
                             aria-invalid={Boolean(saving.error)}
                             onChange={saving.clear}
-                            onBlur={({ target: { value } }) => value !== a.label && saving.run(() => vault.save({ account: a.username, set: { label: value } }))}
                         />
                     </InPlace>
                 </label>

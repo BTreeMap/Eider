@@ -17,7 +17,6 @@ base64 = "0.23"
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
 getrandom = "0.4"
-governor = "0.10"
 hpke = { version = "0.15", default-features = false, features = ["alloc", "getrandom", "x25519", "hkdfsha2", "aes"] }
 mimalloc = "3"
 mime_guess = "2"
@@ -28,7 +27,7 @@ serde_json = "1"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "json", "derive", "macros", "migrate"] }
 subtle = "2"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
@@ -38,6 +37,7 @@ webauthn-rs = { version = "0.6", default-features = false, features = ["danger-a
 http-body-util = "0.1"
 p256 = "0.14"
 sha2 = "0.11"
+tokio = { version = "1", features = ["io-util"] }
 tower = { version = "0.5", features = ["util"] }
 
 [lints.rust]

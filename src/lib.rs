@@ -7,4 +7,5 @@ pub mod db;
 pub mod ddg;
 pub mod keys;
 pub mod seal;
+pub mod settings;
 pub mod token;

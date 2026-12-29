@@ -1,4 +1,5 @@
 import { addRecent, parseRecent, recentFor, type Recent } from "./lib/recent.ts";
+import type { Username } from "./lib/vault.ts";
 
 // Never synced. Without storage defaults apply.
 export function recall(key: string): string | null {
@@ -30,14 +31,41 @@ export type Switch = "stay" | "prompt" | "sites" | "archive";
 export const isOn = (s: Switch) => recall(s) !== "off";
 export const setOn = (s: Switch, on: boolean) => remember(s, on ? "on" : "off");
 
-// Turned in other tab. Returns unsubscribe.
-export function watch(s: Switch, onChange: (on: boolean) => void): () => void {
+// "account" = last used here, "pin" = fixed default. By place in join order, which is same for ever: name would stay readable
+// after Lock.
+type Choice = "account" | "pin";
+type Accounts = ReadonlyMap<Username, unknown>;
+
+export function recallAccount(choice: Choice, user: string, accounts: Accounts): Username | null {
+    const kept = recall(`${choice}.${user}`);
+    const place = kept && /^#(\d+)$/.exec(kept)?.[1];
+    if (place) return [...accounts.keys()][Number(place)] ?? null;
+    // Written as name before there were places.
+    const name = [...accounts.keys()].find((name) => name === kept) ?? null;
+    rememberAccount(choice, user, accounts, name);
+    return name;
+}
+
+export function rememberAccount(choice: Choice, user: string, accounts: Accounts, name: Username | null): void {
+    const place = [...accounts.keys()].findIndex((known) => known === name);
+    if (place < 0) forget(`${choice}.${user}`);
+    else remember(`${choice}.${user}`, `#${place}`);
+}
+
+// Changed in other tab. Returns unsubscribe.
+function listen(key: string, onChange: (value: string | null) => void): () => void {
     const listener = (e: StorageEvent) => {
-        if (e.key === `eider.${s}`) onChange(e.newValue !== "off");
+        if (e.key === `eider.${key}`) onChange(e.newValue);
     };
     addEventListener("storage", listener);
     return () => removeEventListener("storage", listener);
 }
+
+export const watch = (s: Switch, onChange: (on: boolean) => void) => listen(s, (value) => onChange(value !== "off"));
+
+// Lock means this browser: other tabs hear of it.
+export const lockAll = () => remember("locked", String(Date.now()));
+export const onLocked = (onChange: () => void) => listen("locked", onChange);
 
 // Stored only while "Stay unlocked" is on, else in memory. Lock clears it, other user too.
 let visit: Recent | null = null;

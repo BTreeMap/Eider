@@ -28,6 +28,11 @@ const fetchPage = (cursor: string | null) =>
         throw e instanceof ApiError && e.status === 400 && e.code === "cursor" ? new CursorRejected() : e;
     });
 
+// ms
+const SOON = 2000;
+
+const isOver = (e: unknown) => e instanceof ApiError && e.code === "unauthorized";
+
 // View = server rows, then rows sent since sync began, then outbox.
 // Rebuilt only when something shown changed (`stale`).
 export class Vault {
@@ -41,10 +46,14 @@ export class Vault {
     private state: State = this.base.view();
     private error: string | null = null;
     private flushing: Promise<void> = Promise.resolve();
+    private waking: Promise<void> | undefined;
+    private isLocked = false;
+    private saving = new Set<Promise<unknown>>();
     private listeners = new Set<() => void>();
     private snapshot: Snapshot = { ...this.state, known: false, pending: 0, error: null };
-    // Fails only if session is over: then lock.
-    opened: Promise<void> = Promise.resolve();
+    private end!: (why: string) => void;
+    // Server says that session has ended: then lock.
+    readonly over = new Promise<string>((resolve) => (this.end = resolve));
 
     private constructor(keys: Keys, db: IDBDatabase, keep: boolean) {
         this.keys = keys;
@@ -71,23 +80,16 @@ export class Vault {
         v.stale = true;
         v.emit();
         // Stored vault shows at once. None stored: wait, empty vault would lie.
-        v.opened = v.catchUp();
-        v.flushing = v.opened; // one sync at a time per tab
-        if (!v.mirror.isKnown) await v.opened;
-        return v;
-    }
-
-    private async catchUp(): Promise<void> {
-        try {
-            await this.sync();
-        } catch (e) {
-            if (e instanceof ApiError && e.code === "unauthorized") {
-                this.lock();
+        const synced = v.sync();
+        v.flushing = synced.catch((e) => v.fail(e)); // one sync at a time per tab
+        void v.flush();
+        if (!v.mirror.isKnown)
+            await synced.catch((e) => {
+                if (!isOver(e)) return;
+                void v.lock();
                 throw e;
-            }
-            this.fail(e);
-        }
-        void this.flush();
+            });
+        return v;
     }
 
     subscribe = (listener: () => void) => {
@@ -104,10 +106,14 @@ export class Vault {
         return idb.replica(this.db).reset();
     }
 
-    lock() {
-        void this.forget();
-        this.db.close();
+    // Nothing readable stays. What was typed until now still goes out, if server answers soon: sign-out comes after.
+    async lock(): Promise<void> {
+        this.isLocked = true;
         this.listeners.clear();
+        void this.forget();
+        await Promise.allSettled(this.saving);
+        const sent = this.flush().then(() => this.db.close());
+        await Promise.race([sent, new Promise((late) => setTimeout(late, SOON))]);
     }
 
     // Rows sent before it began are in its result.
@@ -123,7 +129,13 @@ export class Vault {
     }
 
     // Changed fields only.
-    async save(patch: Patch): Promise<void> {
+    save(patch: Patch): Promise<void> {
+        const saved = this.put(patch).finally(() => this.saving.delete(saved));
+        this.saving.add(saved);
+        return saved;
+    }
+
+    private async put(patch: Patch): Promise<void> {
         const problem = overlong(patch);
         if (problem) throw new Error(problem);
         const ct = await sealItem(this.keys.dek, itemAad(this.keys.userId), JSON.stringify(patch));
@@ -139,12 +151,19 @@ export class Vault {
         return this.flushing;
     }
 
-    // User asks after a failure: reads too.
+    // User asks after a failure.
     retry(): Promise<void> {
         this.error = null;
         this.emit();
-        this.flushing = this.flushing.then(() => this.drain(true)).catch((e) => this.fail(e));
-        return this.flushing;
+        return this.wake();
+    }
+
+    // Reads too: other device may have changed something. One waits at most, since tab that shows again says so twice.
+    wake(): Promise<void> {
+        this.waking ??= this.flushing = this.flushing
+            .then(() => ((this.waking = undefined), this.drain(true)))
+            .catch((e) => this.fail(e));
+        return this.waking;
     }
 
     // In order. Row leaves outbox once server has it.
@@ -158,7 +177,7 @@ export class Vault {
             this.error = null;
             this.emit();
         }
-        if (read || entries.size) await this.sync();
+        if ((read || entries.size) && !this.isLocked) await this.sync();
     }
 
     // Sent comes before outbox in view: moving first save over changes nothing.
@@ -185,6 +204,8 @@ export class Vault {
     }
 
     private fail(e: unknown) {
+        if (this.isLocked) return;
+        if (isOver(e)) this.end(explain(e));
         this.error = explain(e);
         this.emit();
     }

@@ -2,7 +2,7 @@ use serde::Serialize;
 use sqlx::types::Json;
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
-use webauthn_rs::prelude::Passkey;
+use webauthn_rs::prelude::{CredentialID, Passkey};
 
 use crate::auth::{Enroll, UserId};
 
@@ -106,14 +106,11 @@ pub async fn has_active(pool: &PgPool, user: UserId) -> Result<bool, sqlx::Error
     .await
 }
 
-pub async fn active_passkeys(pool: &PgPool, user: UserId) -> Result<Vec<Passkey>, sqlx::Error> {
-    let rows: Vec<Json<Passkey>> = sqlx::query_scalar(
-        "SELECT passkey FROM credentials WHERE user_id = $1 AND revoked_at IS NULL",
-    )
-    .bind(user.uuid())
-    .fetch_all(pool)
-    .await?;
-    Ok(rows.into_iter().map(|Json(p)| p).collect())
+pub async fn active_ids(pool: &PgPool, user: UserId) -> Result<Vec<CredentialID>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM credentials WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user.uuid())
+        .fetch_all(pool)
+        .await
 }
 
 pub async fn list(pool: &PgPool, user: UserId) -> Result<Vec<Listed>, sqlx::Error> {
