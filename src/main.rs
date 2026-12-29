@@ -8,10 +8,10 @@ use tokio::sync::watch;
 
 use eider::app::{App, RelayLimit};
 use eider::auth::{Invite, webauthn};
-use eider::config::{Config, secret_from_env};
+use eider::config::{self, Config};
 use eider::ddg::Ddg;
 use eider::keys::Keys;
-use eider::{api, db};
+use eider::{api, db, settings};
 
 // musl malloc: one lock for all threads.
 #[global_allocator]
@@ -68,7 +68,7 @@ async fn main() -> Result<()> {
     match Cli::parse().command.unwrap_or(Command::Serve) {
         Command::Serve => serve(Config::from_env()?).await,
         Command::Invite { hours } => {
-            let keys = Keys::derive(&secret_from_env()?);
+            let keys = Keys::derive(config::secret(&settings::from_env())?.as_bytes());
             println!(
                 "{}",
                 keys.invite
@@ -81,7 +81,7 @@ async fn main() -> Result<()> {
 }
 
 async fn users(command: Users) -> Result<()> {
-    let url = std::env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
+    let url = settings::from_env().required("DATABASE_URL")?;
     let db = db::connect(&url, 1)
         .await
         .context("connect to PostgreSQL")?;
@@ -133,7 +133,7 @@ async fn serve(config: Config) -> Result<()> {
         .context("connect to PostgreSQL")?;
     let app = Arc::new(App {
         db,
-        keys: Keys::derive(&config.secret),
+        keys: Keys::derive(config.secret.as_bytes()),
         webauthn: webauthn(&config.rp_id, &config.origin)?,
         ddg: Ddg::new(DDG_BASE.parse()?),
         relay_limit: RelayLimit::default(),
