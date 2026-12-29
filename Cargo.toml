@@ -2,7 +2,7 @@
 name = "eider"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 license = "MIT"
 description = "Unofficial, self-hosted, end-to-end encrypted DuckDuckGo Email Protection panel."
 
