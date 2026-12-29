@@ -21,7 +21,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use authenticator::{Authenticator, DOMAIN, ORIGIN, PRESENT, VERIFIED};
-use eider::app::{App, relay_limiter};
+use eider::app::{App, RelayLimit};
 use eider::auth::{FRESH_TTL, Invite, PROMPT, UserId, session_for_tests, webauthn};
 use eider::ddg::Ddg;
 use eider::keys::Keys;
@@ -73,7 +73,7 @@ impl Harness {
             keys: Keys::derive(SECRET),
             webauthn: webauthn("localhost", &origin).unwrap(),
             ddg: Ddg::new(base.parse().unwrap()),
-            relay_limit: relay_limiter(),
+            relay_limit: RelayLimit::default(),
             origin: ORIGIN.into(),
             secure_cookie: false,
         });

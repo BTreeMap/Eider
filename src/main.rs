@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use tokio::net::TcpListener;
 
-use eider::app::{App, relay_limiter};
+use eider::app::{App, RelayLimit};
 use eider::auth::{Invite, webauthn};
 use eider::config::{Config, secret_from_env};
 use eider::ddg::Ddg;
@@ -135,7 +135,7 @@ async fn serve(config: Config) -> Result<()> {
         keys: Keys::derive(&config.secret),
         webauthn: webauthn(&config.rp_id, &config.origin)?,
         ddg: Ddg::new(DDG_BASE.parse()?),
-        relay_limit: relay_limiter(),
+        relay_limit: RelayLimit::default(),
         origin: config.origin.origin().ascii_serialization(),
         secure_cookie: config.origin.scheme() == "https",
     });

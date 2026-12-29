@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::Json;
 use axum::extract::State;
@@ -54,7 +55,10 @@ fn open<T: DeserializeOwned>(
 }
 
 fn admit(app: &App) -> Result<(), ApiError> {
-    app.relay_limit.check().map_err(|_| ApiError::RateLimited)
+    app.relay_limit
+        .admits(Instant::now())
+        .then_some(())
+        .ok_or(ApiError::RateLimited)
 }
 
 // Clocks differ, either way.
