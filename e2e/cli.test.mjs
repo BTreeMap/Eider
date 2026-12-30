@@ -5,6 +5,7 @@ import { eider } from "./app.mjs";
 import { ENGINE, path } from "./world.mjs";
 
 test("the command line", (t) => path(t, eider(), async (w) => {
+  const today = () => new Date().toISOString().slice(0, 10), began = today();
   assert.match(await w.run("--version"), /^eider \d+\.\d+\.\d+/);
   for (const hours of ["0", "8761", "-1", "x"]) await assert.rejects(w.run("invite", `--hours=${hours}`));
   // more people can come with one invite, until it ends
@@ -24,12 +25,13 @@ test("the command line", (t) => path(t, eider(), async (w) => {
   await ann.page.keyboard.press("Enter");
   await ann.saved();
 
-  const [annes, joes] = w.judge.users.keys(), today = new Date().toISOString().slice(0, 10);
+  const [annes, joes] = w.judge.users.keys();
   const rows = (await w.run("users", "list")).trimEnd().split("\n").map((line) => line.split(/\s{2,}/));
   assert.deepEqual(rows[0], ["USER", "CREATED", "ITEMS", "SIZE", "PASSKEYS"]);
   // What a user calls a passkey does nothing to a terminal. Firefox lets nobody type such a thing.
   const [typed, given] = [ENGINE === "firefox" ? "of [31mAnn" : "of \ufffd[31mAnn", ENGINE === "webkit" ? "iOS passkey" : "Linux passkey"];
-  assert.deepEqual(rows.slice(1), [[annes, today, "2", "568 bytes", typed], [joes, today, "0", "0 bytes", given]]);
+  assert.deepEqual(rows.slice(1).map(([user, , ...more]) => [user, ...more]), [[annes, "2", "568 bytes", typed], [joes, "0", "0 bytes", given]]);
+  for (const [, day] of rows.slice(1)) assert.ok(day === began || day === today(), day);
 
   // user who is deleted is out at once, with all that they had
   w.judge.expect("401 ");

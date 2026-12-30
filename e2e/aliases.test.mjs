@@ -54,6 +54,7 @@ test("an alias for each site", (t) => path(t, eider(), async (w) => {
   await ann.page.getByRole("heading", { name: "daily.example", level: 1 }).waitFor();
   assert.equal(await ann.field("Site").inputValue(), "daily.example");
   assert.equal(await ann.copies(() => ann.press("Copy")), news);
+  await ann.saved();
   // same site in other words is no change
   const { length } = w.judge.users.get(ann.vault.id).rows;
   await ann.field("Site").fill(" https://daily.example/yesterday ");

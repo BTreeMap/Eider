@@ -8,6 +8,7 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import { join } from "node:path";
+import { PATIENT } from "./world.mjs";
 
 const HOST = "quack.duckduckgo.com";
 const WORDS = "amaze gem spider quiet lake heron river stone maple cedar ember flint grove harbor iris jade kelp lunar moss north olive pearl quartz raven slate thorn umber violet willow zephyr".split(" ");
@@ -33,7 +34,7 @@ export class Duck {
   async start(folder) {
     const [key, cert] = [join(folder, "duck.key"), join(folder, "duck.pem")];
     execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", key, "-out", cert, "-days", "2", "-subj", `/CN=${HOST}`, "-addext", `subjectAltName=DNS:${HOST}`, "-addext", "basicConstraints=critical,CA:FALSE"], { stdio: "ignore" });
-    this.service = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (q, r) => this.#answer(q, r));
+    this.service = https.createServer({ ...PATIENT, key: readFileSync(key), cert: readFileSync(cert) }, (q, r) => this.#answer(q, r));
     this.proxy = http.createServer().on("connect", ({ url }, near) => {
       if (url !== `${HOST}:443`) return this.#refuses(`a way to ${url}`), near.destroy();
       const far = net.connect(this.service.address().port, "127.0.0.1", () => near.write("HTTP/1.1 200 OK\r\n\r\n"));

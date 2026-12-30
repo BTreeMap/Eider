@@ -64,9 +64,13 @@ test("a computer that somebody left without a word", (t) => path(t, eider(), asy
   w.judge.forgets();
   await w.boot({ EIDER_SERVER_SECRET: "another secret for tests, of 32 characters or more" });
   w.judge.expect("401 GET /api/v1/items");
+  const { asked } = ann.manager;
   await ann.open();
   await ann.isOut();
   assert.doesNotMatch(await ann.kept(), /AES/);
+  // prompt that came by itself is over
+  await until(() => ann.manager.asked > asked);
+  await ann.rests();
   // browser throws all databases away: what else is hers goes once somebody else is in
   ann.manager.answers = "yes";
   await ann.press("Unlock");

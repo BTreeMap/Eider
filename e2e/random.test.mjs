@@ -8,17 +8,8 @@ import { delay, path, until } from "./world.mjs";
 
 const SITES = ["shop.example", "news.example", "https://bank.example/login?next=1", "SHOP.example", "b\u00fccher.example", ""];
 const NOTES = ["size 42", "two\nlines", "\u65e5\u672c\u8a9e notes", "long line ".repeat(400)];
-const RUBBISH = [" ", "a\0b", "x".repeat(5000), "'; DROP TABLE items; --", "<b>", "my bank", "{\"alias\":1}"];
+const RUBBISH = [" ", "nul\0 byte", "x".repeat(5000), "'; DROP TABLE items; --", "<b>", "my bank", "{\"alias\":1}"];
 const words = (field) => [...({ Site: SITES, "Duck address": ["ann", "joe", "nobody"], Search: ["shop", "EXAMPLE", "lake"] }[field] ?? NOTES), ...RUBBISH];
-
-const comesIn = async (tab) => {
-  // question or menu that is open
-  if (await tab.page.locator("[role=dialog], dialog[open], [role=menu]").first().isVisible()) await tab.page.keyboard.press("Escape");
-  if (await tab.page.locator("nav").isVisible()) return;
-  if (!(await tab.button("Unlock").and(tab.page.locator(".main")).isVisible())) await tab.open();
-  if (!(await tab.page.locator("nav").isVisible())) await tab.press("Unlock");
-  await tab.isIn();
-};
 
 /** Presses it until page goes on: server passes on one call in two seconds, after so many. */
 const insists = (tab, name, next) =>
@@ -28,6 +19,18 @@ const insists = (tab, name, next) =>
     await tab.rests();
     return next.isVisible();
   }, `what comes after ${name}`);
+
+const comesIn = async (tab) => {
+  // question or menu that is open
+  if (await tab.page.locator("[role=dialog], dialog[open], [role=menu]").first().isVisible()) await tab.page.keyboard.press("Escape");
+  if (!(await tab.page.locator("nav").isVisible())) {
+    if (!(await tab.button("Unlock").and(tab.page.locator(".main")).isVisible())) await tab.open();
+    // prompt may come by itself, too
+    await insists(tab, "Unlock", tab.page.locator("nav"));
+  }
+  // vault that could not be read
+  if (await tab.button("Try again").isVisible()) await tab.press("Try again");
+};
 
 /** What page showed as done: { vault, alias, set }. */
 const shown = [];
