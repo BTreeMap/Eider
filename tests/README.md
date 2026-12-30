@@ -21,7 +21,7 @@ cargo test --all-features
 
 ## End-to-end tests
 
-They start the server and, around it, everything that it has in a deployment: a stand-in for DuckDuckGo that answers as the real service does, a proxy, and browsers of several people with several devices, tabs and passkey providers. All of it runs on one machine with Node.js, `psql`, `openssl` and Chromium, and needs no internet.
+They start the server and, around it, everything that it has in a deployment: a stand-in for DuckDuckGo that answers as the real service does, a proxy, and browsers of several people with several devices, tabs and passkey providers. All of it runs on one machine with Node.js, `psql` and `openssl`, and needs no internet. People use Chromium or Firefox on a computer, or WebKit, the engine of Safari, on an iPhone's screen.
 
 A judge decides what is right. It hears every request that a browser sends and every answer, and has each person's passkeys, so it can open the vaults as their owners do. It keeps its own record of every vault from the rules in `docs/`, and never looks into the server's or the page's code. Whoever made a change is no witness of it, so the judge decrypts the stored rows itself and compares what every page shows with them. It also reports any secret that a request shows in clear. When a flow ends, the server is stopped and started again, and everything has to be as before.
 
@@ -30,7 +30,7 @@ A judge decides what is right. It hears every request that a browser sends and e
 | `aliases` | Create, find, edit, switch off, archive, export; several Duck accounts; mistakes; long lists |
 | `devices` | A change on one device seen on another, several tabs, notes however one leaves them, no network, Lock |
 | `passkeys` | A second passkey, a removed one, prompts that come to nothing, providers without PRF, what a browser keeps |
-| `chrome` | The passkeys that Chrome's own virtual authenticators hold |
+| `chrome` | The passkeys that Chrome's own virtual authenticators hold, in Chromium only |
 | `later` | Changes of passkeys that need a new sign-in after two minutes |
 | `people` | Two people at one computer, a computer left without a word, an access proxy in front |
 | `outages` | Answers that get lost, a database that goes away, a server that is killed or gets another secret, DuckDuckGo in trouble |
@@ -42,13 +42,13 @@ A judge decides what is right. It hears every request that a browser sends and e
 
 ```bash
 cargo build --release
-(cd e2e && npm ci && npx playwright-core install chromium)
+(cd e2e && npm ci && npx playwright-core install chromium firefox webkit)
 node --test 'e2e/*.test.mjs'
 ```
 
-`EIDER` names another binary, and `CHROME` another browser. A test that fails prints every request and leaves pictures of all open tabs in `e2e/failed/`. Random use takes 40 seconds and prints its seed: `SEED=<number> SECONDS=600 node --test e2e/random.test.mjs` makes the same choices again, for longer. `e2e/old/` is a vault with test keys that the release of 2026-12-28 stored.
+`EIDER` names another binary, `ENGINE` another browser (`firefox` or `webkit`), and `CHROME` another Chromium. A test that fails prints every request and leaves pictures of all open tabs in `e2e/failed/`. Random use takes 40 seconds and prints its seed: `SEED=<number> SECONDS=600 node --test e2e/random.test.mjs` makes the same choices again, for longer. `e2e/old/` is a vault with test keys that the release of 2026-12-28 stored.
 
 ## CI
 
-- Every pull request runs all of these. It also builds the image, starts it as the README does, and runs the end-to-end tests with the binary from it.
+- Every pull request runs all of these. It also builds the image, starts it as the README does, and runs the end-to-end tests in all three browsers with the binary from it.
 - On `main`, the same checks run on the image that is then published.

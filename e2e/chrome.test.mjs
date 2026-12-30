@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eider } from "./app.mjs";
-import { path, until } from "./world.mjs";
+import { ENGINE, path, until } from "./world.mjs";
 
 /** Its virtual authenticators, and for judge the key that each of them gave to page. */
 class Chrome {
@@ -43,7 +43,7 @@ class Chrome {
   }
 }
 
-test("passkeys of Chrome", (t) => {
+test("passkeys of Chrome", { skip: ENGINE !== "chromium" }, (t) => {
   const chrome = new Chrome();
   return path(t, eider({ managers: { ann: chrome } }), async (w) => {
     const ann = await w.person("ann");

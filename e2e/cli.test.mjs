@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eider } from "./app.mjs";
-import { path } from "./world.mjs";
+import { ENGINE, path } from "./world.mjs";
 
 test("the command line", (t) => path(t, eider(), async (w) => {
   assert.match(await w.run("--version"), /^eider \d+\.\d+\.\d+/);
@@ -27,8 +27,9 @@ test("the command line", (t) => path(t, eider(), async (w) => {
   const [annes, joes] = w.judge.users.keys(), today = new Date().toISOString().slice(0, 10);
   const rows = (await w.run("users", "list")).trimEnd().split("\n").map((line) => line.split(/\s{2,}/));
   assert.deepEqual(rows[0], ["USER", "CREATED", "ITEMS", "SIZE", "PASSKEYS"]);
-  // what a user calls a passkey does nothing to a terminal
-  assert.deepEqual(rows.slice(1), [[annes, today, "2", "568 bytes", "of \ufffd[31mAnn"], [joes, today, "0", "0 bytes", "Linux passkey"]]);
+  // What a user calls a passkey does nothing to a terminal. Firefox lets nobody type such a thing.
+  const [typed, given] = [ENGINE === "firefox" ? "of [31mAnn" : "of \ufffd[31mAnn", ENGINE === "webkit" ? "iOS passkey" : "Linux passkey"];
+  assert.deepEqual(rows.slice(1), [[annes, today, "2", "568 bytes", typed], [joes, today, "0", "0 bytes", given]]);
 
   // user who is deleted is out at once, with all that they had
   w.judge.expect("401 ");
