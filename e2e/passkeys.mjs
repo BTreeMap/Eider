@@ -1,5 +1,6 @@
-// Password manager of one person, as iCloud Keychain or Google Password Manager: what one device saves, all others have. Stands
-// in place of browser's own prompt, as extensions of such managers do, and does what WebAuthn asks of an authenticator.
+// Same file in Eider and Nuthatch. Password manager of one person, as iCloud Keychain or Google Password Manager: what one device
+// saves, all others have. Stands in place of browser's own prompt, as extensions of such managers do, and does what WebAuthn asks
+// of an authenticator.
 import { createHash, createHmac, createPrivateKey, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest();
@@ -55,11 +56,14 @@ export class Passkeys {
         : value;
       const bytes = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer;
       const ask = (what) => async ({ publicKey }) => {
-        const { error, id, response, prf } = await window.askManager(what, plain(publicKey), navigator.userActivation.isActive);
+        const { error, id, response, made, prf } = await window.askManager(what, plain(publicKey), navigator.userActivation.isActive);
         if (error) throw new DOMException(`${error} of the password manager`, error);
         return {
           id, rawId: bytes(id), type: "public-key", authenticatorAttachment: "platform",
-          response: Object.fromEntries(Object.entries(response).map(([k, v]) => [k, bytes(v)])),
+          response: {
+            ...Object.fromEntries(Object.entries(response).map(([k, v]) => [k, bytes(v)])),
+            ...(made && { getAuthenticatorData: () => bytes(made.data), getPublicKey: () => bytes(made.key), getPublicKeyAlgorithm: () => -7 }),
+          },
           getClientExtensionResults: () => ({ ...(prf && { prf: { ...prf, ...(prf.results && { results: { first: bytes(prf.results.first) } }) } }) }),
         };
       };
@@ -97,7 +101,8 @@ export class Passkeys {
       const attestation = cbor([["fmt", "none"], ["attStmt", []], ["authData", data]]);
       return {
         id: b64(passkey.id), response: { attestationObject: b64(attestation), clientDataJSON: b64(said) },
-        prf: this.prf === "never" || !salt ? undefined : { enabled: true, ...(this.prf === "always" && prf(passkey.secret)) },
+        made: { data: b64(data), key: b64(publicKey.export({ type: "spki", format: "der" })) },
+        prf: this.prf === "never" || !options.extensions?.prf ? undefined : { enabled: true, ...(salt && this.prf === "always" && prf(passkey.secret)) },
       };
     }
     const fitting = this.all.filter((mine) => mine.rpId === rpId && (!options.allowCredentials?.length || options.allowCredentials.some(({ id }) => mine.id.equals(part(id)))));

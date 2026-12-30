@@ -54,6 +54,7 @@ test("an alias for each site", (t) => path(t, eider(), async (w) => {
   await ann.page.getByRole("heading", { name: "daily.example", level: 1 }).waitFor();
   assert.equal(await ann.field("Site").inputValue(), "daily.example");
   assert.equal(await ann.copies(() => ann.press("Copy")), news);
+  await ann.saved();
   // same site in other words is no change
   const { length } = w.judge.users.get(ann.vault.id).rows;
   await ann.field("Site").fill(" https://daily.example/yesterday ");
@@ -125,6 +126,24 @@ test("an alias for each site", (t) => path(t, eider(), async (w) => {
   await ann.locks();
   await ann.press("Unlock");
   await ann.isIn();
+  await ann.agrees();
+}));
+
+test("somebody who goes on while it signs in", (t) => path(t, eider(), async (w) => {
+  const ann = await (await w.person("ann")).joins();
+  await ann.press("Add account");
+  await ann.field("Duck address").fill("ann");
+  await ann.press("Sign in");
+  await ann.field("One-time passphrase").waitFor();
+  await ann.field("One-time passphrase").fill(w.duck.accounts.get("ann").passphrase);
+  w.lag = 1000;
+  const told = ann.page.waitForResponse(/\/ddg\/login$/);
+  await ann.press("Sign in");
+  await ann.goes("Settings");
+  w.lag = 0;
+  await told;
+  await ann.saved();
+  assert.equal(await ann.page.locator("nav [aria-current]").innerText(), "Settings");
   await ann.agrees();
 }));
 

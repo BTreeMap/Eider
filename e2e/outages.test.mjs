@@ -13,6 +13,12 @@ const works = async (w, ...sites) => {
   return ann;
 };
 const notes = (vault) => vault.aliases.map((a) => a.notes);
+/** Page that is just unlocked has read and kept all that server has, and asks for nothing more. */
+const anew = async (ann) => {
+  await ann.locks();
+  await ann.press("Unlock");
+  await ann.isIn();
+};
 
 test("answers that get lost", (t) => path(t, eider(), async (w) => {
   const ann = await w.person("ann");
@@ -48,6 +54,8 @@ test("answers that get lost", (t) => path(t, eider(), async (w) => {
     await ann.holds(notes, [`note ${i}`]);
   }
   // of a list: old one stands, and page says so
+  await anew(ann);
+  await ann.opens("shop.example");
   w.lose(/^GET .*\/items/);
   await ann.field("Notes").fill("note 2");
   await ann.goes("Aliases");
@@ -70,7 +78,7 @@ test("answers that get lost", (t) => path(t, eider(), async (w) => {
   await ann.page.reload();
   await ann.isIn();
   w.lose(/^GET .*\/seal-key/);
-  await ann.field("Site").fill("news.example");
+  await Promise.all([ann.page.waitForEvent("requestfailed"), ann.field("Site").fill("news.example")]);
   await ann.rests();
   w.lose(/^GET .*\/seal-key/);
   await ann.press("Create");
@@ -87,21 +95,18 @@ test("answers that get lost", (t) => path(t, eider(), async (w) => {
   await ann.sees("No response");
   await ann.row("Keychain").waitFor();
   // of list of passkeys: what was there stays, and where nothing was, one can ask again
-  const isLost = () => [1, 2].forEach(() => w.lose(/^GET .*\/credentials/));
   await ann.goes("Create");
   await ann.waits(4);
-  isLost();
+  w.lose(/^GET .*\/credentials/, { always: true });
   await ann.goes("Settings");
   await ann.sees("No response");
   await ann.row("Keychain").waitFor();
   await ann.page.reload();
-  isLost();
   await ann.goes("Settings");
   await ann.sees("No response");
-  await until(async () => {
-    if (await ann.button("Try again").isVisible()) await ann.press("Try again");
-    return ann.row("Keychain").isVisible();
-  }, "list of passkeys");
+  w.loseNothing();
+  await ann.press("Try again");
+  await ann.row("Keychain").waitFor();
   // answer that takes long: after a moment page says that it waits
   await ann.opens("shop.example");
   w.lag = 3000;
@@ -130,6 +135,7 @@ test("something in between that answers for the server", (t) => path(t, eider(),
 
 test("a database that goes away and comes back", (t) => path(t, eider(), async (w) => {
   const ann = await works(w, "shop.example");
+  await anew(ann);
   w.judge.mayFail = true;
   w.judge.expect("500 ", "internal", "error occurred while testing the connection");
   await ann.opens("shop.example");
@@ -142,6 +148,7 @@ test("a database that goes away and comes back", (t) => path(t, eider(), async (
   await ann.isIn();
   await ann.goes("Aliases");
   await ann.row("shop.example").waitFor();
+  await ann.button("Not saved").waitFor();
   w.mendDatabase();
   await ann.press("Not saved");
   await ann.holds(notes, ["while it was away"]);
@@ -234,6 +241,7 @@ test("DuckDuckGo in trouble", (t) => path(t, eider(), async (w) => {
   await ann.lists([["shop.example", "Not on account"]]);
   await ann.button(/^More for /, ann.row("shop.example")).click();
   assert.deepEqual(await ann.items(), ["Write", "Edit", "Archive"]);
+  await ann.saved();
 }));
 
 test("more calls than DuckDuckGo should get", (t) => path(t, eider(), async (w) => {
@@ -245,8 +253,12 @@ test("more calls than DuckDuckGo should get", (t) => path(t, eider(), async (w) 
   // 30 at once, less those of sign-in, and one every two seconds
   assert.ok(passed >= 27 && passed <= 31, `${passed} went through`);
   assert.equal(all.filter((status) => status === 429).length, 40 - passed);
-  await ann.goes("Create");
-  await ann.field("Site").fill("shop.example");
-  await ann.press("Create");
-  await ann.sees("Try again in a minute");
+  // next one may be free by now, and then that is taken, too
+  await until(async () => {
+    await ann.goes("Create");
+    await ann.field("Site").fill("shop.example");
+    await ann.press("Create");
+    await ann.rests();
+    return ann.page.getByText("Try again in a minute", { exact: true }).isVisible();
+  }, "a refusal");
 }));

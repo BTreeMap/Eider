@@ -106,6 +106,7 @@ Only `auth` builds identity:
 Here:
 - `docs/operations.md` names every setting and its default: unit test of `src/config.rs` sets each to its default, and to nothing, and expects no difference.
 - Whoever made a change is no witness of it. `e2e/`: browsers use released binary, and judge (`e2e/judge.mjs`) hears every request, opens stored rows with key of their owner's passkey, holds pages and answers against docs, looks for secrets on the wire, and does all that again after restart. Rule in docs changes = rule in judge changes, from docs, never from code.
+- Flows run in Chromium and Firefox as on a computer, and in WebKit as on an iPhone (`ENGINE=`). They differ in what nobody writes down: what is still stored when page goes, what is asked again by itself, what can be typed. Rule of page holds in all three. Test that has to tell them apart says why.
 - Defect that a person can meet = flow in `e2e/`. Random use (`e2e/random.test.mjs`) finds what no flow thought of: it prints its seed, `SEED=` repeats its choices.
 - `e2e/old/` = vault as release of 2026-12-28 stored it, with test keys: it must open for ever. New stored format = add one beside it, never regenerate.
 - `tests/README.md` describes harnesses.

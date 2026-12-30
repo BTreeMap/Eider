@@ -87,7 +87,7 @@ function SignIn({ vault, autoFocus, onDone }: { vault: Vault; autoFocus: boolean
 
     const submit = (e: FormEvent) => {
         e.preventDefault();
-        void run(async () => {
+        void run(async (isHere) => {
             if (step.kind === "username") {
                 if (!input) return;
                 if (!name) throw new Error("Letters and numbers only");
@@ -103,7 +103,7 @@ function SignIn({ vault, autoFocus, onDone }: { vault: Vault; autoFocus: boolean
             }
             to({ kind: "username" });
             setInput("");
-            onDone?.();
+            if (isHere()) onDone?.();
         });
     };
 
